@@ -74,7 +74,7 @@
   <text x="1230" y="712" text-anchor="middle" class="note">情報整理・連絡・事務</text>
 
   <text x="60" y="790" class="heading">RUN → 成果の確認 → 振り返り → 知財 → 次の計画</text>
-  <text x="60" y="835" class="note">必要な役割は部長が追加し、本部長へ事後報告。担当部の計画・知財は担当部長が更新する。</text>
+  <text x="60" y="835" class="note">各部長が部員を増員可能。本部長へ事後報告。担当部の計画・知財は担当部長が更新する。</text>
   <text x="60" y="885" class="note">スキル：ミッション・計画・委任・受入・振り返り・知財整理　／　カスタムエージェント：本部長・部長・部員</text>
   <text x="60" y="925" class="note">model-map.json：モデル設定の正本　／　registry.json：組織の正本　／　organization.md：生成する組織図</text>
 </svg>

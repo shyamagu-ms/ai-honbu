@@ -516,6 +516,7 @@ class SkillFormatTests(unittest.TestCase):
         text = "".join(diagram.itertext())
         self.assertIn("社長（人間）", text)
         self.assertIn("制作は部員へ", text)
+        self.assertIn("各部長が部員を増員可能", text)
         self.assertNotIn("マイルストーンで人間確認", text)
         self.assertIn("各部長に直接", text)
         self.assertIn("確認・相談も", text)
@@ -531,6 +532,7 @@ class SkillFormatTests(unittest.TestCase):
         self.assertGreater(int.from_bytes(image[16:20], "big"), 0)
         self.assertGreater(int.from_bytes(image[20:24], "big"), 0)
         self.assertIn("社長は各部長に直接確認・相談することもできます", readme)
+        self.assertIn("各部長は必要に応じて部員を増員でき", readme)
 
     def test_all_project_skills_have_matching_metadata(self):
         skills = SOURCE / ".github" / "skills"
