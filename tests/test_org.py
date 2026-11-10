@@ -1,0 +1,394 @@
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+
+SOURCE = Path(__file__).resolve().parents[1]
+ROLES = ("research", "implementation", "documentation", "administration")
+
+
+class OrganizationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="ai-honbu-test-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        for directory in ("honbu", "templates", "scripts"):
+            shutil.copytree(SOURCE / directory, self.root / directory)
+        shutil.copytree(SOURCE / ".github", self.root / ".github")
+        shutil.copy2(SOURCE / "AGENTS.md", self.root / "AGENTS.md")
+        shutil.copy2(SOURCE / "model-map.json", self.root / "model-map.json")
+
+    def run_org(self, *args, succeeds=True):
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        result = subprocess.run(
+            [sys.executable, str(self.root / "scripts" / "org.py"), *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            check=False,
+        )
+        if succeeds:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def confirm_honbu(self, mission="人間の判断を支援する。"):
+        (self.root / "honbu" / "mission.md").write_text(
+            f"# 本部ミッション\n\n- 状態: 確定\n\n## ミッション\n\n{mission}\n",
+            encoding="utf-8",
+        )
+
+    def create_department(self):
+        return self.run_org(
+            "create-department",
+            "--id",
+            "research",
+            "--name",
+            "調査部",
+            "--mission",
+            "本部の判断に必要な情報を調査する。",
+        )
+
+    def make_plan(self):
+        (self.root / "departments" / "research" / "plan.md").write_text(
+            "# 計画\n\n- 状態: 作成済み\n\n## マイルストーン\n\n"
+            "### M1: 情報を集める | 状態: 進行中\n\n"
+            "- [ ] T1: 情報収集 | 担当: 調査 | 完了条件: 根拠を示す\n",
+            encoding="utf-8",
+        )
+
+    def add_role(self, succeeds=True):
+        return self.run_org(
+            "add-role",
+            "--department",
+            "research",
+            "--id",
+            "analysis",
+            "--name",
+            "分析",
+            "--purpose",
+            "調査結果を分析する。",
+            succeeds=succeeds,
+        )
+
+    def read_json(self, relative):
+        return json.loads((self.root / relative).read_text(encoding="utf-8"))
+
+    def test_headquarters_mission_must_be_confirmed_and_nonempty(self):
+        self.run_org("check-models")
+        self.run_org("check", succeeds=False)
+        result = self.run_org(
+            "create-department", "--id", "research", "--name", "調査部", "--mission", "調べる。", succeeds=False
+        )
+        self.assertIn("状態", result.stderr)
+        self.assertFalse((self.root / "departments" / "research").exists())
+        self.confirm_honbu("<!-- 未記入 -->")
+        self.assertIn("空", self.run_org("check", succeeds=False).stderr)
+        self.confirm_honbu()
+        self.run_org("check")
+
+    def test_department_creation_builds_five_agents_and_unstarted_plan(self):
+        self.confirm_honbu()
+        self.create_department()
+        registry = self.read_json(Path("honbu") / "registry.json")
+        models = self.read_json("model-map.json")
+        department = registry["departments"]["research"]
+        self.assertEqual(department["name"], "調査部")
+        self.assertEqual(department["head"], "research-bucho")
+        self.assertEqual(set(department["members"]), set(ROLES))
+        expected_agents = {"honbucho", "research-bucho", *(f"research-buin-{role}" for role in ROLES)}
+        self.assertEqual(set(models["agents"]), expected_agents)
+        for agent in expected_agents:
+            profile = (self.root / ".github" / "agents" / f"{agent}.agent.md").read_text(encoding="utf-8")
+            self.assertNotIn("\nmodel:", profile)
+        self.assertIn("本部の判断に必要な情報を調査する。", (self.root / "departments" / "research" / "mission.md").read_text(encoding="utf-8"))
+        for folder in ("daily", "tasks", "retros", "outputs"):
+            self.assertTrue((self.root / "departments" / "research" / folder).is_dir())
+        self.assertTrue((self.root / "departments" / "research" / "knowledge" / "manuals").is_dir())
+        self.assertTrue((self.root / "honbu" / "decisions" / "department-research.md").is_file())
+        self.run_org("check", "--department", "research")
+        self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
+
+    def test_role_creation_requires_plan_and_writes_report(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.add_role(succeeds=False)
+        self.assertFalse((self.root / ".github" / "agents" / "research-buin-analysis.agent.md").exists())
+        self.make_plan()
+        self.run_org("check", "--department", "research", "--require-plan")
+        self.add_role()
+        registry = self.read_json(Path("honbu") / "registry.json")
+        models = self.read_json("model-map.json")
+        self.assertEqual(registry["departments"]["research"]["members"]["analysis"]["agent"], "research-buin-analysis")
+        self.assertEqual(models["agents"]["research-buin-analysis"], "auto")
+        self.assertTrue((self.root / "honbu" / "requests" / "role-research-analysis.md").is_file())
+        self.assertIn("事前承認は不要", (self.root / "honbu" / "requests" / "role-research-analysis.md").read_text(encoding="utf-8"))
+        self.add_role(succeeds=False)
+
+    def test_mission_and_plan_gates_cannot_be_bypassed_by_status_alone(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.make_plan()
+        mission_path = self.root / "departments" / "research" / "mission.md"
+        mission = mission_path.read_text(encoding="utf-8")
+        mission_path.write_text("# 部のミッション\n- 状態: 確定\n\n## ミッション\n<!-- 空 -->\n", encoding="utf-8")
+        self.run_org("check", "--department", "research", succeeds=False)
+        self.add_role(succeeds=False)
+        mission_path.write_text(mission, encoding="utf-8")
+        plan = self.root / "departments" / "research" / "plan.md"
+        plan.write_text("# 計画\n- 状態: 作成済み\n\n## マイルストーン\n### M1: 調査\n", encoding="utf-8")
+        self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
+        self.confirm_honbu("<!-- 空 -->")
+        self.run_org("check", "--department", "research", succeeds=False)
+
+    def test_completed_milestone_requires_human_approval(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.make_plan()
+        plan = self.root / "departments" / "research" / "plan.md"
+        content = plan.read_text(encoding="utf-8").replace("[ ] T1", "[x] T1")
+        plan.write_text(content, encoding="utf-8")
+        self.assertIn("人間の確認", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
+        content = content.replace("状態: 進行中", "状態: 確認待ち")
+        plan.write_text(content, encoding="utf-8")
+        self.assertIn("確認待ち", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
+        content = content.replace("状態: 確認待ち", "状態: 承認済み")
+        plan.write_text(content, encoding="utf-8")
+        self.run_org("check", "--department", "research", "--require-plan")
+        plan.write_text(content.replace("[x] T1", "[ ] T1"), encoding="utf-8")
+        self.assertIn("未完了", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
+
+    def test_model_changes_sync_profiles_and_preserve_crlf(self):
+        profile = self.root / ".github" / "agents" / "honbucho.agent.md"
+        original = profile.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        profile.write_bytes(original)
+        self.run_org("set-model", "honbucho", "gpt-6.1-sol")
+        expected = original.replace(b"\r\n---\r\n", b'\r\nmodel: "gpt-6.1-sol"\r\n---\r\n', 1)
+        self.assertEqual(profile.read_bytes(), expected)
+        self.assertEqual(self.read_json("model-map.json")["agents"]["honbucho"], "gpt-6.1-sol")
+        model_path = self.root / "model-map.json"
+        models = self.read_json("model-map.json")
+        models["agents"]["honbucho"] = "claude-sonnet-5"
+        model_path.write_text(json.dumps(models, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        self.run_org("check-models", succeeds=False)
+        self.run_org("sync-models")
+        self.run_org("check-models")
+        self.assertEqual(
+            profile.read_bytes(), original.replace(b"\r\n---\r\n", b'\r\nmodel: "claude-sonnet-5"\r\n---\r\n', 1)
+        )
+        self.run_org("set-model", "honbucho", "auto")
+        self.assertEqual(profile.read_bytes(), original)
+        self.run_org("set-model", "unknown", "auto", succeeds=False)
+        self.run_org("set-model", "honbucho", "invalid model", succeeds=False)
+
+    def test_created_agents_use_role_defaults_and_can_have_individual_models(self):
+        self.confirm_honbu()
+        model_path = self.root / "model-map.json"
+        models = self.read_json("model-map.json")
+        models["defaults"]["research"] = "claude-haiku-4.5"
+        models["defaults"]["additional"] = "gpt-6.1-sol"
+        model_path.write_text(json.dumps(models, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        self.create_department()
+        self.make_plan()
+        self.add_role()
+        models = self.read_json("model-map.json")
+        self.assertEqual(models["agents"]["research-buin-research"], "claude-haiku-4.5")
+        self.assertEqual(models["agents"]["research-buin-analysis"], "gpt-6.1-sol")
+        self.run_org("set-model", "research-buin-analysis", "auto")
+        self.run_org("check-models")
+
+    def test_collision_never_overwrites_existing_file_or_changes_registry(self):
+        self.confirm_honbu()
+        existing = self.root / ".github" / "agents" / "research-buin-research.agent.md"
+        existing.write_text("既存の内容", encoding="utf-8")
+        old_registry = (self.root / "honbu" / "registry.json").read_bytes()
+        old_models = (self.root / "model-map.json").read_bytes()
+        self.run_org(
+            "create-department", "--id", "research", "--name", "調査部", "--mission", "調べる。", succeeds=False
+        )
+        self.assertEqual(existing.read_text(encoding="utf-8"), "既存の内容")
+        self.assertEqual((self.root / "honbu" / "registry.json").read_bytes(), old_registry)
+        self.assertEqual((self.root / "model-map.json").read_bytes(), old_models)
+        self.assertFalse((self.root / "departments" / "research").exists())
+
+    def test_partial_update_is_rolled_back(self):
+        path = self.root / "scripts" / "org.py"
+        spec = importlib.util.spec_from_file_location("test_org_impl", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        created = self.root / "departments" / "research" / "new.md"
+        first = self.root / "honbu" / "policy.json"
+        second = self.root / "model-map.json"
+        first_before, second_before = first.read_bytes(), second.read_bytes()
+        original_replace = module.replace_bytes
+
+        def fail_second(target, content):
+            if target == second:
+                raise OSError("simulated failure")
+            original_replace(target, content)
+
+        with mock.patch.object(module, "replace_bytes", side_effect=fail_second):
+            with self.assertRaisesRegex(module.OrgError, "変更を取り消しました"):
+                module.apply_changes(
+                    {
+                        created: (None, b"new file"),
+                        first: (first_before, b"new policy"),
+                        second: (second_before, b"new model map"),
+                    }
+                )
+        self.assertFalse(created.exists())
+        self.assertFalse(created.parent.exists())
+        self.assertEqual(first.read_bytes(), first_before)
+        self.assertEqual(second.read_bytes(), second_before)
+
+    def test_invalid_ids_models_policy_and_locks_fail_without_fallback(self):
+        self.confirm_honbu()
+        for invalid in ("../outside", "con", "Upper", "two--hyphens"):
+            with self.subTest(invalid=invalid):
+                self.run_org(
+                    "create-department", "--id", invalid, "--name", "部", "--mission", "目的", succeeds=False
+                )
+        lock = self.root / "honbu" / ".org.lock"
+        lock.write_text("別の処理", encoding="utf-8")
+        self.run_org(
+            "create-department", "--id", "research", "--name", "調査部", "--mission", "調べる。", succeeds=False
+        )
+        self.assertEqual(lock.read_text(encoding="utf-8"), "別の処理")
+        lock.unlink()
+        self.create_department()
+        (self.root / "honbu" / "policy.json").write_text('{"max_tasks_per_run": 0}\n', encoding="utf-8")
+        self.assertIn("正の整数", self.run_org("check", "--department", "research", succeeds=False).stderr)
+
+    def test_name_and_purpose_are_quoted_in_agent_frontmatter(self):
+        self.confirm_honbu()
+        self.run_org(
+            "create-department", "--id", "quality", "--name", '品質: "調査"部', "--mission", "品質を調べる。"
+        )
+        profile = (self.root / ".github" / "agents" / "quality-bucho.agent.md").read_text(encoding="utf-8")
+        description = next(line.removeprefix("description: ") for line in profile.splitlines() if line.startswith("description: "))
+        self.assertIn('品質: "調査"部', json.loads(description))
+        self.run_org("check-models")
+
+    @unittest.skipUnless(os.environ.get("AI_HONBU_LIVE_SMOKE") == "1", "Copilot CLIを使う任意の起動確認")
+    def test_copilot_loads_generated_department_agents(self):
+        executable = shutil.which("copilot")
+        self.assertIsNotNone(executable, "Copilot CLIが見つかりません。")
+        self.confirm_honbu()
+        self.create_department()
+        self.make_plan()
+        for agent, role in (("research-bucho", "部長"), ("research-buin-research", "調査")):
+            with self.subTest(agent=agent):
+                result = subprocess.run(
+                    [
+                        executable,
+                        "--trust-folder",
+                        "--agent",
+                        agent,
+                        "--model",
+                        "auto",
+                        "--available-tools",
+                        "view",
+                        "--no-ask-user",
+                        "--silent",
+                        "-p",
+                        "ファイルを変更せず、あなたの所属する部と役割だけを一文で答えてください。",
+                    ],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=180,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("Custom agent", result.stderr)
+                self.assertIn("調査", result.stdout)
+                self.assertIn(role, result.stdout)
+
+    @unittest.skipUnless(os.environ.get("AI_HONBU_LIVE_SMOKE") == "1", "Copilot CLIを使う任意の委任確認")
+    def test_copilot_delegates_to_generated_member(self):
+        executable = shutil.which("copilot")
+        self.assertIsNotNone(executable, "Copilot CLIが見つかりません。")
+        self.confirm_honbu()
+        member_model = os.environ.get("AI_HONBU_TEST_MODEL", "auto")
+        model_path = self.root / "model-map.json"
+        models = self.read_json("model-map.json")
+        models["defaults"]["research"] = member_model
+        model_path.write_text(json.dumps(models, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        self.create_department()
+        self.make_plan()
+        result = subprocess.run(
+            [
+                executable,
+                "--trust-folder",
+                "--agent",
+                "research-bucho",
+                "--model",
+                "auto",
+                "--no-ask-user",
+                "--allow-tool",
+                "shell(python)",
+                "--deny-tool",
+                "write",
+                "--output-format",
+                "json",
+                "-p",
+                "読み取り専用の診断です。必要な確認後、research-buin-researchを"
+                "サブエージェントとして1回呼び、所属と役割だけを報告させてください。"
+                "モデルはモデルマップに従い、可能なら呼び出し時に明示してください。"
+                "ファイルの変更や外部サービスへのアクセスは行わないでください。",
+            ],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=180,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        starts = [
+            event["data"] for event in events
+            if event.get("type") == "subagent.started"
+            and event.get("data", {}).get("agentName") == "research-buin-research"
+        ]
+        self.assertEqual(len(starts), 1, result.stdout[-16000:] + result.stderr)
+        self.assertEqual(starts[0]["agentType"], "research-buin-research")
+        if member_model == "auto":
+            self.assertEqual(starts[0]["modelSelectionSource"], "session_inheritance")
+        else:
+            self.assertEqual(starts[0]["model"], member_model)
+        completed = [
+            event for event in events
+            if event.get("type") == "subagent.completed"
+            and event.get("data", {}).get("toolCallId") == starts[0]["toolCallId"]
+        ]
+        self.assertEqual(len(completed), 1, result.stdout[-16000:] + result.stderr)
+
+
+class SkillFormatTests(unittest.TestCase):
+    def test_all_project_skills_have_matching_metadata(self):
+        skills = SOURCE / ".github" / "skills"
+        directories = [path for path in skills.iterdir() if path.is_dir()]
+        self.assertEqual(len(directories), 12)
+        for directory in directories:
+            with self.subTest(skill=directory.name):
+                content = (directory / "SKILL.md").read_text(encoding="utf-8")
+                self.assertTrue(content.startswith("---\n"))
+                self.assertIn(f"\nname: {directory.name}\n", content)
+                self.assertIn("\ndescription: ", content)
+
+
+if __name__ == "__main__":
+    unittest.main()

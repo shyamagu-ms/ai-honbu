@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""AI本部の部門・役割・モデル設定を管理する。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+import uuid
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from string import Template
+
+
+if sys.platform == "win32":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL_PATH = ROOT / "model-map.json"
+REGISTRY_PATH = ROOT / "honbu" / "registry.json"
+POLICY_PATH = ROOT / "honbu" / "policy.json"
+AGENTS_DIR = ROOT / ".github" / "agents"
+DEFAULT_ROLES = {
+    "research": ("調査", "情報と根拠を調べ、事実と推測を分けて報告する。"),
+    "implementation": ("実装", "依頼された実装と必要な検証を行う。"),
+    "documentation": ("ドキュメント", "正確で読みやすい資料を作成・更新する。"),
+    "administration": ("汎用事務", "情報整理、連絡、各種事務を進める。"),
+}
+DEFAULT_KEYS = {"bucho", *DEFAULT_ROLES, "additional"}
+SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+class OrgError(Exception):
+    pass
+
+
+def fail(message: str) -> None:
+    raise OrgError(message)
+
+
+def slug(value: str, label: str) -> str:
+    if not isinstance(value, str) or len(value) > 40 or not SLUG_PATTERN.fullmatch(value):
+        fail(f"{label}は英小文字で始まる40文字以内の英小文字・数字・ハイフンにしてください: {value}")
+    if value in RESERVED_NAMES:
+        fail(f"{label}にWindowsの予約名は使えません: {value}")
+    return value
+
+
+def single_line(value: str, label: str, limit: int = 1000) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        fail(f"{label}は1文字以上{limit}文字以内で指定してください。")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        fail(f"{label}に改行や制御文字は使えません。")
+    return value.strip()
+
+
+def model_id(value: str, label: str) -> str:
+    if not isinstance(value, str) or not MODEL_PATTERN.fullmatch(value):
+        fail(f"{label}のモデルIDが不正です: {value!r}")
+    return value
+
+
+def json_bytes(value: object) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def read_json(path: Path) -> tuple[dict, bytes]:
+    try:
+        raw = path.read_bytes()
+        value = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        fail(f"{path.relative_to(ROOT)} を読めません: {exc}")
+    if not isinstance(value, dict):
+        fail(f"{path.relative_to(ROOT)} はJSONオブジェクトにしてください。")
+    return value, raw
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        fail(f"{path.relative_to(ROOT)} を読めません: {exc}")
+
+
+def status_and_section(path: Path, expected_status: str, section: str) -> str:
+    text = read_text(path)
+    statuses = re.findall(r"(?m)^-[ \t]+状態:[ \t]*(.*?)[ \t]*$", text)
+    if len(statuses) != 1 or statuses[0] != expected_status:
+        fail(f"{path.relative_to(ROOT)} の状態が「{expected_status}」ではありません。")
+    pattern = rf"(?ms)^##[ \t]+{re.escape(section)}[ \t]*\r?\n(.*?)(?=^##[ \t]+|\Z)"
+    sections = re.findall(pattern, text)
+    if len(sections) != 1:
+        fail(f"{path.relative_to(ROOT)} に「## {section}」を1つ記入してください。")
+    content = re.sub(r"<!--.*?-->", "", sections[0], flags=re.DOTALL).strip()
+    if not content:
+        fail(f"{path.relative_to(ROOT)} の「{section}」が空です。")
+    return content
+
+
+def require_honbu_mission() -> None:
+    status_and_section(ROOT / "honbu" / "mission.md", "確定", "ミッション")
+
+
+def require_department(department_id: str, registry: dict, require_plan: bool) -> None:
+    slug(department_id, "部ID")
+    if department_id not in registry["departments"]:
+        fail(f"台帳に部がありません: {department_id}")
+    department_dir = ROOT / "departments" / department_id
+    status_and_section(department_dir / "mission.md", "確定", "ミッション")
+    policy, _ = read_json(POLICY_PATH)
+    limit = policy.get("max_tasks_per_run")
+    if type(limit) is not int or limit < 1:
+        fail("honbu\\policy.json の max_tasks_per_run は正の整数にしてください。")
+    if require_plan:
+        plan = status_and_section(department_dir / "plan.md", "作成済み", "マイルストーン")
+        milestones = re.findall(r"(?ms)^###[ \t]+([^\n]+)\n(.*?)(?=^###[ \t]+|\Z)", plan)
+        if not milestones:
+            fail(f"departments\\{department_id}\\plan.md にマイルストーンとタスクを記入してください。")
+        for heading, content in milestones:
+            state = re.search(r"(?:^|\|)[ \t]*状態:[ \t]*(未着手|進行中|確認待ち|承認済み)[ \t]*(?:\||$)", heading)
+            tasks = re.findall(r"(?m)^-[ \t]+\[([ xX])\][ \t]+\S", content)
+            if not state or not tasks:
+                fail(f"マイルストーンの状態とタスクを記入してください: {heading}")
+            if state.group(1) == "確認待ち":
+                fail(f"マイルストーンは人間の確認待ちです: {heading}")
+            if all(task.lower() == "x" for task in tasks) and state.group(1) != "承認済み":
+                fail(f"完了したマイルストーンの人間の確認を待ってください: {heading}")
+            if state.group(1) == "承認済み" and any(task == " " for task in tasks):
+                fail(f"未完了タスクのあるマイルストーンは承認済みにできません: {heading}")
+
+
+def profile_parts(path: Path) -> tuple[bytes, str, str, bool, int, int]:
+    try:
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        fail(f"{path.relative_to(ROOT)} を読めません: {exc}")
+    frontmatter = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", text, flags=re.DOTALL)
+    if not frontmatter:
+        fail(f"{path.relative_to(ROOT)} のフロントマターが不正です。")
+    header = frontmatter.group(1)
+    lines = re.findall(r"(?m)^model:[ \t]*([^\r\n]*?)[ \t]*\r?$", header)
+    if len(lines) > 1:
+        fail(f"{path.relative_to(ROOT)} の model が重複しています。")
+    declared = bool(lines)
+    if declared:
+        raw_model = lines[0]
+        if raw_model.startswith('"'):
+            try:
+                current_model = json.loads(raw_model)
+            except json.JSONDecodeError as exc:
+                fail(f"{path.relative_to(ROOT)} の model が不正です: {exc}")
+        else:
+            current_model = raw_model
+    else:
+        current_model = "auto"
+    model_id(current_model, str(path.relative_to(ROOT)))
+    return raw, text, current_model, declared, frontmatter.start(1), frontmatter.end(1)
+
+
+def with_model(path: Path, new_model: str) -> tuple[bytes, bytes]:
+    raw, text, _, declared, start, end = profile_parts(path)
+    header = text[start:end]
+    if new_model == "auto" and declared:
+        line = re.search(r"(?m)^model:[ \t]*[^\r\n]*(?:\r?\n|\Z)", header)
+        if line is None:
+            fail(f"{path.relative_to(ROOT)} の model 行を更新できません。")
+        line_start = line.start()
+        if line.end() == len(header) and line_start:
+            line_start -= 2 if header[line_start - 2:line_start] == "\r\n" else 1
+        header = header[:line_start] + header[line.end():]
+    elif new_model != "auto":
+        replacement = "model: " + json.dumps(new_model, ensure_ascii=False)
+        if declared:
+            header = re.sub(r"(?m)^model:[ \t]*[^\r\n]*", lambda _: replacement, header)
+        else:
+            newline = "\r\n" if "\r\n" in text else "\n"
+            header += newline + replacement
+    return raw, (text[:start] + header + text[end:]).encode("utf-8")
+
+
+def agent_path(agent: str) -> Path:
+    return AGENTS_DIR / f"{agent}.agent.md"
+
+
+def load_config(check_profiles: bool = True) -> tuple[dict, bytes, dict, bytes, set[str]]:
+    registry, registry_raw = read_json(REGISTRY_PATH)
+    models, models_raw = read_json(MODEL_PATH)
+    departments = registry.get("departments")
+    defaults = models.get("defaults")
+    agents = models.get("agents")
+    if not isinstance(departments, dict) or not isinstance(defaults, dict) or not isinstance(agents, dict):
+        fail("台帳またはモデルマップの形式が不正です。")
+    if set(defaults) != DEFAULT_KEYS:
+        fail(f"model-map.json の defaults は次の項目にしてください: {', '.join(sorted(DEFAULT_KEYS))}")
+    for key, value in defaults.items():
+        model_id(value, f"defaults.{key}")
+
+    expected = {"honbucho"}
+    for department_id, department in departments.items():
+        slug(department_id, "部ID")
+        if not isinstance(department, dict):
+            fail(f"部の台帳が不正です: {department_id}")
+        single_line(department.get("name"), f"{department_id} の部名", 120)
+        head = f"{department_id}-bucho"
+        if department.get("head") != head or head in expected:
+            fail(f"部長IDが不正または重複しています: {head}")
+        expected.add(head)
+        members = department.get("members")
+        if not isinstance(members, dict) or not set(DEFAULT_ROLES).issubset(members):
+            fail(f"{department_id} の初期部員4役が台帳にありません。")
+        for role_id, member in members.items():
+            slug(role_id, "役割ID")
+            if not isinstance(member, dict):
+                fail(f"部員の台帳が不正です: {department_id}/{role_id}")
+            single_line(member.get("name"), f"{role_id} の役割名", 120)
+            single_line(member.get("purpose"), f"{role_id} の役割説明")
+            agent = f"{department_id}-buin-{role_id}"
+            if member.get("agent") != agent or agent in expected:
+                fail(f"部員IDが不正または重複しています: {agent}")
+            expected.add(agent)
+
+    if set(agents) != expected:
+        missing = sorted(expected - set(agents))
+        extra = sorted(set(agents) - expected)
+        fail(f"モデルマップと台帳が一致しません。未登録: {missing}、余分: {extra}")
+    for agent in sorted(expected):
+        mapped = model_id(agents[agent], f"agents.{agent}")
+        path = agent_path(agent)
+        _, _, current, declared, _, _ = profile_parts(path)
+        if check_profiles and (current != mapped or (mapped == "auto" and declared)):
+            fail(f"{agent} のモデルが一覧と異なります。python scripts\\org.py sync-models を実行してください。")
+    return registry, registry_raw, models, models_raw, expected
+
+
+@contextmanager
+def locked():
+    path = ROOT / "honbu" / ".org.lock"
+    token = f"{os.getpid()} {uuid.uuid4()}\n"
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as file:
+            file.write(token)
+    except FileExistsError:
+        fail("別の組織設定更新が進行中です。honbu\\.org.lock を確認してください。")
+    try:
+        yield
+    finally:
+        try:
+            if path.read_text(encoding="utf-8") == token:
+                path.unlink()
+            else:
+                print("警告: ロックの内容が変わったため削除しませんでした。", file=sys.stderr)
+        except OSError as exc:
+            print(f"警告: ロックを解除できません: {exc}", file=sys.stderr)
+
+
+def make_parents(path: Path, created: list[Path]) -> None:
+    missing = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir()
+        created.append(directory)
+
+
+def replace_bytes(path: Path, content: bytes) -> None:
+    handle, temporary = tempfile.mkstemp(prefix=".org-", suffix=".tmp", dir=path.parent)
+    temporary_path = Path(temporary)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(content)
+        if path.exists():
+            os.chmod(temporary_path, path.stat().st_mode)
+        os.replace(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def apply_changes(changes: dict[Path, tuple[bytes | None, bytes]]) -> None:
+    for path, (before, _) in changes.items():
+        if not path.resolve().is_relative_to(ROOT.resolve()) or path.is_symlink():
+            fail(f"安全でない保存先です: {path}")
+        if before is None:
+            if path.exists():
+                fail(f"既存ファイルを上書きしません: {path.relative_to(ROOT)}")
+        elif not path.is_file() or path.read_bytes() != before:
+            fail(f"更新中にファイルが変更されました: {path.relative_to(ROOT)}")
+
+    applied: list[tuple[Path, bytes | None, bytes]] = []
+    created_dirs: list[Path] = []
+    try:
+        for path, (before, after) in changes.items():
+            make_parents(path.parent, created_dirs)
+            if before is None:
+                with path.open("xb") as file:
+                    applied.append((path, before, after))
+                    file.write(after)
+            else:
+                if path.read_bytes() != before:
+                    fail(f"更新中にファイルが変更されました: {path.relative_to(ROOT)}")
+                replace_bytes(path, after)
+                applied.append((path, before, after))
+    except (OSError, OrgError) as exc:
+        problems = []
+        for path, before, after in reversed(applied):
+            try:
+                if not path.is_file() or path.read_bytes() != after:
+                    problems.append(str(path.relative_to(ROOT)))
+                elif before is None:
+                    path.unlink()
+                else:
+                    replace_bytes(path, before)
+            except OSError:
+                problems.append(str(path.relative_to(ROOT)))
+        for directory in reversed(created_dirs):
+            try:
+                directory.rmdir()
+            except OSError as cleanup_error:
+                problems.append(f"{directory.relative_to(ROOT)} ({cleanup_error})")
+        if problems:
+            fail(f"更新に失敗しました: {exc}。次のファイルを確認してください: {', '.join(problems)}")
+        fail(f"更新に失敗したため、変更を取り消しました: {exc}")
+
+
+def template(relative: str, **values: str) -> str:
+    path = ROOT / "templates" / relative
+    try:
+        return Template(read_text(path)).substitute(values)
+    except (KeyError, ValueError) as exc:
+        fail(f"テンプレートが不正です: {path.relative_to(ROOT)}: {exc}")
+
+
+def yaml_string(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def bucho_profile(department_id: str, name: str, model: str) -> str:
+    agent = f"{department_id}-bucho"
+    return template(
+        r"agents\bucho.agent.md.tmpl",
+        agent_yaml=yaml_string(agent),
+        description_yaml=yaml_string(f"{name}の部長。計画、部員への委任、知財を管理する。"),
+        model_line="" if model == "auto" else "\nmodel: " + yaml_string(model),
+        department_id=department_id,
+        department_name=name,
+    )
+
+
+def buin_profile(department_id: str, department_name: str, role_id: str, role_name: str, purpose: str, model: str) -> str:
+    agent = f"{department_id}-buin-{role_id}"
+    return template(
+        r"agents\buin.agent.md.tmpl",
+        agent_yaml=yaml_string(agent),
+        description_yaml=yaml_string(f"{department_name}の{role_name}部員。{purpose}"),
+        model_line="" if model == "auto" else "\nmodel: " + yaml_string(model),
+        department_id=department_id,
+        department_name=department_name,
+        role_name=role_name,
+        duty=purpose,
+    )
+
+
+def create_department(args: argparse.Namespace) -> None:
+    department_id = slug(args.id, "部ID")
+    name = single_line(args.name, "部名", 120)
+    mission = single_line(args.mission, "部のミッション")
+    with locked():
+        registry, registry_raw, models, models_raw, expected = load_config()
+        require_honbu_mission()
+        department_dir = ROOT / "departments" / department_id
+        if department_id in registry["departments"] or department_dir.exists():
+            fail(f"既存の部やフォルダーは上書きしません: {department_id}")
+
+        head = f"{department_id}-bucho"
+        prospective = {head, *(f"{department_id}-buin-{role}" for role in DEFAULT_ROLES)}
+        if prospective & expected or len(prospective) != len(DEFAULT_ROLES) + 1:
+            fail(f"生成するエージェントIDが既存のIDと重複します: {sorted(prospective & expected)}")
+        members = {}
+        changes: dict[Path, tuple[bytes | None, bytes]] = {}
+        changes[agent_path(head)] = (None, bucho_profile(department_id, name, models["defaults"]["bucho"]).encode("utf-8"))
+        models["agents"][head] = models["defaults"]["bucho"]
+        for role_id, (role_name, purpose) in DEFAULT_ROLES.items():
+            agent = f"{department_id}-buin-{role_id}"
+            model = models["defaults"][role_id]
+            members[role_id] = {"name": role_name, "purpose": purpose, "agent": agent}
+            changes[agent_path(agent)] = (None, buin_profile(department_id, name, role_id, role_name, purpose, model).encode("utf-8"))
+            models["agents"][agent] = model
+
+        registry["departments"][department_id] = {"name": name, "head": head, "members": members}
+        changes[department_dir / "mission.md"] = (None, template(r"department\mission.md.tmpl", department_name=name, mission=mission).encode("utf-8"))
+        changes[department_dir / "plan.md"] = (None, template(r"department\plan.md.tmpl", department_name=name).encode("utf-8"))
+        changes[department_dir / "knowledge" / "index.md"] = (None, template(r"department\knowledge-index.md.tmpl", department_name=name).encode("utf-8"))
+        for relative in ("daily", "tasks", "retros", "outputs", r"knowledge\manuals", r"knowledge\knowhow"):
+            changes[department_dir / relative / ".gitkeep"] = (None, b"")
+        date = datetime.now().astimezone().isoformat(timespec="seconds")
+        decision = f"# {name}の設置\n\n- 日時: {date}\n- 部ID: {department_id}\n- ミッション: {mission}\n- 部長: {head}\n"
+        changes[ROOT / "honbu" / "decisions" / f"department-{department_id}.md"] = (None, decision.encode("utf-8"))
+        changes[MODEL_PATH] = (models_raw, json_bytes(models))
+        changes[REGISTRY_PATH] = (registry_raw, json_bytes(registry))
+        apply_changes(changes)
+    print(f"{name}を作成しました。部長: {head}、初期部員: {len(DEFAULT_ROLES)}名。計画は未作成です。")
+
+
+def add_role(args: argparse.Namespace) -> None:
+    department_id = slug(args.department, "部ID")
+    role_id = slug(args.id, "役割ID")
+    role_name = single_line(args.name, "役割名", 120)
+    purpose = single_line(args.purpose, "役割説明")
+    with locked():
+        registry, registry_raw, models, models_raw, expected = load_config()
+        require_honbu_mission()
+        require_department(department_id, registry, require_plan=True)
+        department = registry["departments"][department_id]
+        agent = f"{department_id}-buin-{role_id}"
+        if role_id in department["members"] or agent in expected:
+            fail(f"既存の役割またはエージェントは上書きしません: {agent}")
+        model = models["defaults"]["additional"]
+        profile = buin_profile(department_id, department["name"], role_id, role_name, purpose, model)
+        department["members"][role_id] = {"name": role_name, "purpose": purpose, "agent": agent}
+        models["agents"][agent] = model
+        date = datetime.now().astimezone().isoformat(timespec="seconds")
+        report = (
+            f"# {department['name']}の役割追加報告\n\n"
+            f"- 状態: 未確認\n- 日時: {date}\n- 部員: {agent}\n- 役割: {role_name}\n"
+            f"- 内容: {purpose}\n- 扱い: 事後報告。事前承認は不要。\n"
+        )
+        changes = {
+            agent_path(agent): (None, profile.encode("utf-8")),
+            ROOT / "honbu" / "requests" / f"role-{department_id}-{role_id}.md": (None, report.encode("utf-8")),
+            MODEL_PATH: (models_raw, json_bytes(models)),
+            REGISTRY_PATH: (registry_raw, json_bytes(registry)),
+        }
+        apply_changes(changes)
+    print(f"部員を作成し、本部への事後報告を残しました: {agent}")
+
+
+def sync_models(args: argparse.Namespace) -> None:
+    with locked():
+        _, _, models, models_raw, expected = load_config(check_profiles=False)
+        if args.command == "set-model":
+            if args.agent not in expected:
+                fail(f"台帳にないエージェントです: {args.agent}")
+            models["agents"][args.agent] = model_id(args.model, args.agent)
+        changes: dict[Path, tuple[bytes | None, bytes]] = {}
+        for agent in sorted(expected):
+            path = agent_path(agent)
+            before, after = with_model(path, models["agents"][agent])
+            if before != after:
+                changes[path] = (before, after)
+        if args.command == "set-model":
+            after = json_bytes(models)
+            if after != models_raw:
+                changes[MODEL_PATH] = (models_raw, after)
+        apply_changes(changes)
+    print(f"モデル設定を同期しました（変更ファイル: {len(changes)}）。対象セッションを開き直してください。")
+
+
+def check(args: argparse.Namespace) -> None:
+    registry, _, _, _, _ = load_config()
+    require_honbu_mission()
+    if args.department:
+        require_department(args.department, registry, args.require_plan)
+    elif args.require_plan:
+        fail("--require-plan には --department が必要です。")
+    print("ミッション" + ("と計画" if args.require_plan else "") + "を確認しました。")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="AI本部の部門・役割・モデル設定を管理します。")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    check_parser = commands.add_parser("check", help="ミッションと必要に応じて計画を確認する")
+    check_parser.add_argument("--department", help="部ID")
+    check_parser.add_argument("--require-plan", action="store_true", help="部の計画も確認する")
+    check_parser.set_defaults(action=check)
+
+    create_parser = commands.add_parser("create-department", help="部長と初期部員を含む部を作る")
+    create_parser.add_argument("--id", required=True)
+    create_parser.add_argument("--name", required=True)
+    create_parser.add_argument("--mission", required=True)
+    create_parser.set_defaults(action=create_department)
+
+    role_parser = commands.add_parser("add-role", help="部員の役割を追加する")
+    role_parser.add_argument("--department", required=True)
+    role_parser.add_argument("--id", required=True)
+    role_parser.add_argument("--name", required=True)
+    role_parser.add_argument("--purpose", required=True)
+    role_parser.set_defaults(action=add_role)
+
+    commands.add_parser("sync-models", help="モデルマップをエージェント定義に反映する").set_defaults(action=sync_models)
+    set_parser = commands.add_parser("set-model", help="エージェントのモデルを変更・同期する")
+    set_parser.add_argument("agent")
+    set_parser.add_argument("model")
+    set_parser.set_defaults(action=sync_models)
+
+    def check_models(_: argparse.Namespace) -> None:
+        _, _, _, _, expected = load_config()
+        print(f"モデル設定は一致しています（{len(expected)}エージェント）。")
+
+    commands.add_parser("check-models", help="モデルマップと定義の一致を確認する").set_defaults(action=check_models)
+    args = parser.parse_args()
+    try:
+        args.action(args)
+    except (OrgError, OSError) as exc:
+        print(f"エラー: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    main()

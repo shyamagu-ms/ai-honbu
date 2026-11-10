@@ -1,0 +1,16 @@
+---
+name: buin-create
+description: 部長が必要な新しい役割の部員を作り、本部長へ事後報告する。
+---
+
+# 部員の役割を増やす
+
+1. `python scripts\org.py check --department <部ID> --require-plan` を実行し、既存の部員と知財を調べる。既存の役割で足りるなら増やさない。
+2. 小文字英数字とハイフンの役割ID、名前、短い役割説明を決め、次を実行する。
+
+   ```powershell
+   python scripts\org.py add-role --department research --id analysis --name "分析" --purpose "調査結果を分析し、判断材料を整理する"
+   ```
+
+3. 生成された部員、モデルマップ、台帳を確認する。`honbu\requests` に事後報告が作られるので、本部長が連絡可能なら知らせる。事前承認は不要。
+4. 新しい部員が現在のセッションに現れないときは、新しい子セッションから呼ぶ。
