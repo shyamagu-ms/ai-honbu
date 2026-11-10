@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960" role="img" aria-labelledby="title description">
   <title id="title">AI本部の全体像</title>
-  <desc id="description">社長が本部長とミッションを決め、本部長が各部の設置と部門間調整を担う。部長は管理と受入判断、部員は調査・実装・ドキュメント・汎用事務の実作業を担い、振り返りを知財に蓄積する。</desc>
+  <desc id="description">社長（人間）が本部長とミッションを決め、本部長が各部の設置と部門間調整を担う。社長は各部長に直接確認・相談することもできる。部長は管理と受入判断、部員は調査・実装・ドキュメント・汎用事務の実作業を担い、振り返りを知財に蓄積する。</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
       <path d="M0 0 L10 5 L0 10 Z" fill="#495057"/>
@@ -22,6 +22,9 @@
   <text x="200" y="210" text-anchor="middle">目的・依頼・必要な許可</text>
   <path d="M340 180 H490" class="flow"/>
   <text x="415" y="155" text-anchor="middle" class="note">相談・依頼</text>
+  <path id="president-to-departments" d="M200 240 V310 H470 V455 H490" class="flow"/>
+  <text x="225" y="266" class="note">各部長に直接</text>
+  <text x="225" y="295" class="note">確認・相談も</text>
 
   <rect x="500" y="120" width="440" height="170" rx="8" class="box"/>
   <text x="720" y="165" text-anchor="middle" class="heading">AI本部長</text>

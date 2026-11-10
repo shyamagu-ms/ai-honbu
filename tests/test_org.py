@@ -517,7 +517,20 @@ class SkillFormatTests(unittest.TestCase):
         self.assertIn("社長（人間）", text)
         self.assertIn("制作は部員へ", text)
         self.assertNotIn("マイルストーンで人間確認", text)
-        self.assertIn("docs/images/ai-honbu-overview.svg", (SOURCE / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("各部長に直接", text)
+        self.assertIn("確認・相談も", text)
+        self.assertNotIn("普段の仕事は", text)
+        direct_flow = diagram.find("{http://www.w3.org/2000/svg}path[@id='president-to-departments']")
+        self.assertIsNotNone(direct_flow)
+        self.assertEqual(direct_flow.attrib["class"], "flow")
+        readme = (SOURCE / "README.md").read_text(encoding="utf-8")
+        self.assertIn("docs/images/ai-honbu-overview.svg", readme)
+        self.assertIn("](docs/images/ai-honbu-overview.png)", readme)
+        image = (SOURCE / "docs" / "images" / "ai-honbu-overview.png").read_bytes()
+        self.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertGreater(int.from_bytes(image[16:20], "big"), 0)
+        self.assertGreater(int.from_bytes(image[20:24], "big"), 0)
+        self.assertIn("社長は各部長に直接確認・相談することもできます", readme)
 
     def test_all_project_skills_have_matching_metadata(self):
         skills = SOURCE / ".github" / "skills"
