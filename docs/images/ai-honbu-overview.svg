@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960" role="img" aria-labelledby="title description">
+  <title id="title">AI本部の全体像</title>
+  <desc id="description">社長が本部長とミッションを決め、本部長が各部の設置と部門間調整を担う。部長は管理と受入判断、部員は調査・実装・ドキュメント・汎用事務の実作業を担い、振り返りを知財に蓄積する。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#495057"/>
+    </marker>
+    <style>
+      text { font-family: "Yu Gothic UI", sans-serif; fill: #000000; font-size: 24px; }
+      .title { font-size: 38px; font-weight: 700; }
+      .heading { font-size: 28px; font-weight: 700; }
+      .box { fill: #ffffff; stroke: #495057; stroke-width: 2; }
+      .flow { fill: none; stroke: #495057; stroke-width: 2; marker-end: url(#arrow); }
+      .note { font-size: 22px; }
+    </style>
+  </defs>
+  <rect width="1440" height="960" fill="#ffffff"/>
+  <text x="60" y="65" class="title">AI本部 — 役割分担と学習の仕組み</text>
+
+  <rect x="60" y="120" width="280" height="120" rx="8" class="box"/>
+  <text x="200" y="165" text-anchor="middle" class="heading">社長（人間）</text>
+  <text x="200" y="210" text-anchor="middle">目的・依頼・必要な許可</text>
+  <path d="M340 180 H490" class="flow"/>
+  <text x="415" y="155" text-anchor="middle" class="note">相談・依頼</text>
+
+  <rect x="500" y="120" width="440" height="170" rx="8" class="box"/>
+  <text x="720" y="165" text-anchor="middle" class="heading">AI本部長</text>
+  <text x="530" y="210">社長と本部ミッションを確定</text>
+  <text x="530" y="255">部の設置・部門間の調整と裁定</text>
+
+  <rect x="1000" y="120" width="380" height="170" rx="8" class="box"/>
+  <text x="1030" y="162" class="heading">判断の境界</text>
+  <text x="1030" y="205" class="note">ミッション未確定なら相談のみ</text>
+  <text x="1030" y="242" class="note">対外公開・費用・権限は</text>
+  <text x="1030" y="275" class="note">社長の許可に従う</text>
+
+  <path d="M680 290 V350" class="flow"/>
+  <path d="M760 350 V300" class="flow"/>
+  <text x="630" y="330" text-anchor="end" class="note">分担を調整</text>
+  <text x="800" y="330" class="note">裁量を超える問題を相談</text>
+
+  <rect x="500" y="360" width="440" height="190" rx="8" class="box"/>
+  <text x="720" y="405" text-anchor="middle" class="heading">各部長</text>
+  <text x="530" y="450">計画・委任・進捗・受入判断</text>
+  <text x="530" y="490">振り返り・知財の管理</text>
+  <text x="530" y="530" class="note">通常業務は部長判断。制作は部員へ</text>
+
+  <rect x="60" y="360" width="380" height="190" rx="8" class="box"/>
+  <text x="90" y="405" class="heading">組織図と部門協働</text>
+  <text x="90" y="450" class="note">台帳から部署・役割を把握</text>
+  <text x="90" y="490" class="note">他部のミッション・知財を参照</text>
+  <text x="90" y="530" class="note">本部長が部門間の分担を調整</text>
+
+  <path d="M720 550 V590 H210 V620" class="flow"/>
+  <path d="M720 590 H550 V620" class="flow"/>
+  <path d="M720 590 H890 V620" class="flow"/>
+  <path d="M720 590 H1230 V620" class="flow"/>
+  <text x="1020" y="582" class="note">部員に実制作・修正を委任</text>
+
+  <rect x="60" y="630" width="300" height="100" rx="8" class="box"/>
+  <text x="210" y="675" text-anchor="middle" class="heading">調査</text>
+  <text x="210" y="712" text-anchor="middle" class="note">情報・出典・根拠の整理</text>
+  <rect x="400" y="630" width="300" height="100" rx="8" class="box"/>
+  <text x="550" y="675" text-anchor="middle" class="heading">実装</text>
+  <text x="550" y="712" text-anchor="middle" class="note">実装と必要な検証</text>
+  <rect x="740" y="630" width="300" height="100" rx="8" class="box"/>
+  <text x="890" y="675" text-anchor="middle" class="heading">ドキュメント</text>
+  <text x="890" y="712" text-anchor="middle" class="note">資料・画像等の制作</text>
+  <rect x="1080" y="630" width="300" height="100" rx="8" class="box"/>
+  <text x="1230" y="675" text-anchor="middle" class="heading">汎用事務</text>
+  <text x="1230" y="712" text-anchor="middle" class="note">情報整理・連絡・事務</text>
+
+  <text x="60" y="790" class="heading">RUN → 成果の確認 → 振り返り → 知財 → 次の計画</text>
+  <text x="60" y="835" class="note">必要な役割は部長が追加し、本部長へ事後報告。担当部の計画・知財は担当部長が更新する。</text>
+  <text x="60" y="885" class="note">スキル：ミッション・計画・委任・受入・振り返り・知財整理　／　カスタムエージェント：本部長・部長・部員</text>
+  <text x="60" y="925" class="note">model-map.json：モデル設定の正本　／　registry.json：組織の正本　／　organization.md：生成する組織図</text>
+</svg>

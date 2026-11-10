@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -43,7 +44,7 @@ class OrganizationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
-    def confirm_honbu(self, mission="人間の判断を支援する。"):
+    def confirm_honbu(self, mission="社長の判断を支援する。"):
         (self.root / "honbu" / "mission.md").write_text(
             f"# 本部ミッション\n\n- 状態: 確定\n\n## ミッション\n\n{mission}\n",
             encoding="utf-8",
@@ -136,6 +137,64 @@ class OrganizationTests(unittest.TestCase):
         self.assertIn("事前承認は不要", (self.root / "honbu" / "requests" / "role-research-analysis.md").read_text(encoding="utf-8"))
         self.add_role(succeeds=False)
 
+    def test_organization_chart_requires_mission_and_handles_no_departments(self):
+        self.run_org("org-chart", succeeds=False)
+        chart = self.root / "honbu" / "organization.md"
+        self.assertFalse(chart.exists())
+        self.confirm_honbu()
+        self.run_org("org-chart")
+        content = chart.read_text(encoding="utf-8")
+        self.assertIn("登録済みの部署はありません", content)
+        self.assertIn('president["社長（人間）"] --> headquarters["本部長<br/>honbucho"]', content)
+        self.assertNotIn("headquarters --> department", content)
+
+    def test_department_creation_generates_organization_chart_and_directory(self):
+        self.confirm_honbu()
+        self.create_department()
+        content = (self.root / "honbu" / "organization.md").read_text(encoding="utf-8")
+        self.assertIn('headquarters --> department0["調査部<br/>部長: research-bucho"]', content)
+        self.assertIn("../departments/research/mission.md", content)
+        self.assertIn("../departments/research/knowledge/index.md", content)
+        for role in ROLES:
+            with self.subTest(role=role):
+                self.assertIn(f"research-buin-{role}", content)
+        self.assertIn("他部の計画・知財を直接更新しない", content)
+
+    def test_chart_tracks_multiple_departments_and_additional_roles(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.run_org("create-department", "--id", "engineering", "--name", "開発部", "--mission", "実装を担当する。")
+        self.make_plan()
+        self.add_role()
+        chart = self.root / "honbu" / "organization.md"
+        content = chart.read_text(encoding="utf-8")
+        self.assertIn('headquarters --> department0["開発部<br/>部長: engineering-bucho"]', content)
+        self.assertIn('headquarters --> department1["調査部<br/>部長: research-bucho"]', content)
+        self.assertIn("research-buin-analysis", content)
+        self.assertIn("調査結果を分析する。", content)
+        self.assertIn("engineering-buin-implementation", content)
+        before = chart.read_bytes()
+        self.run_org("org-chart")
+        self.assertEqual(chart.read_bytes(), before)
+        self.add_role(succeeds=False)
+        self.assertEqual(chart.read_bytes(), before)
+
+    def test_chart_escapes_names_and_does_not_change_on_invalid_config(self):
+        self.confirm_honbu()
+        self.run_org(
+            "create-department", "--id", "quality", "--name", '品質 | "調査" <部>', "--mission", "品質を調べる。"
+        )
+        chart = self.root / "honbu" / "organization.md"
+        content = chart.read_text(encoding="utf-8")
+        self.assertIn('品質 | &quot;調査&quot; &lt;部&gt;', content)
+        self.assertIn('品質 &#124; &quot;調査&quot; &lt;部&gt;', content)
+        before = chart.read_bytes()
+        models = self.read_json("model-map.json")
+        models["agents"]["quality-bucho"] = "gpt-6.1-sol"
+        (self.root / "model-map.json").write_text(json.dumps(models), encoding="utf-8")
+        self.run_org("org-chart", succeeds=False)
+        self.assertEqual(chart.read_bytes(), before)
+
     def test_mission_and_plan_gates_cannot_be_bypassed_by_status_alone(self):
         self.confirm_honbu()
         self.create_department()
@@ -177,6 +236,7 @@ class OrganizationTests(unittest.TestCase):
         plan.write_text(content, encoding="utf-8")
         result = self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
         self.assertIn("未解決の判断", result.stderr)
+        self.assertNotIn("社長の確認", result.stderr)
         self.assertNotIn("人間の確認", result.stderr)
         self.add_role(succeeds=False)
         content = content.replace("状態: 確認待ち", "状態: 完了")
@@ -203,7 +263,11 @@ class OrganizationTests(unittest.TestCase):
         self.create_department()
         profile = (self.root / ".github" / "agents" / "research-bucho.agent.md").read_text(encoding="utf-8")
         self.assertIn("次工程への移行は自分で判断", profile)
-        self.assertIn("人間や本部長の定例承認を待たない", profile)
+        self.assertIn("社長や本部長の定例承認を待たない", profile)
+        self.assertNotIn("人間", profile)
+        self.assertIn("honbu\\organization.md", profile)
+        self.assertIn("協働が有効なら本部長へ提案", profile)
+        self.assertIn("他部の部員への直接指示や計画・知財の直接更新はしない", profile)
 
     def test_generated_head_delegates_production_and_cannot_silently_substitute(self):
         self.confirm_honbu()
@@ -429,6 +493,32 @@ class OrganizationTests(unittest.TestCase):
 
 
 class SkillFormatTests(unittest.TestCase):
+    def test_shared_guidance_uses_president_and_preserves_permission_boundary(self):
+        paths = [
+            SOURCE / "AGENTS.md",
+            SOURCE / "README.md",
+            SOURCE / "honbu" / "mission.md",
+            SOURCE / ".github" / "agents" / "honbucho.agent.md",
+            SOURCE / "templates" / "agents" / "bucho.agent.md.tmpl",
+            *(SOURCE / ".github" / "skills").glob("*/SKILL.md"),
+        ]
+        for path in paths:
+            with self.subTest(path=path.relative_to(SOURCE)):
+                text = path.read_text(encoding="utf-8").replace("社長（人間）", "社長")
+                self.assertNotIn("人間", text)
+        common = (SOURCE / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("社長の許可・判断が必要な場合に限る", common)
+        self.assertIn("通常業務の途中で社長や本部長の承認を必須にしない", common)
+
+    def test_overview_uses_current_roles_and_has_readme_reference(self):
+        path = SOURCE / "docs" / "images" / "ai-honbu-overview.svg"
+        diagram = ET.parse(path).getroot()
+        text = "".join(diagram.itertext())
+        self.assertIn("社長（人間）", text)
+        self.assertIn("制作は部員へ", text)
+        self.assertNotIn("マイルストーンで人間確認", text)
+        self.assertIn("docs/images/ai-honbu-overview.svg", (SOURCE / "README.md").read_text(encoding="utf-8"))
+
     def test_all_project_skills_have_matching_metadata(self):
         skills = SOURCE / ".github" / "skills"
         directories = [path for path in skills.iterdir() if path.is_dir()]

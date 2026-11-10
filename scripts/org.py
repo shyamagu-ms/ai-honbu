@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -23,6 +24,7 @@ if sys.platform == "win32":
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_PATH = ROOT / "model-map.json"
 REGISTRY_PATH = ROOT / "honbu" / "registry.json"
+ORGANIZATION_PATH = ROOT / "honbu" / "organization.md"
 POLICY_PATH = ROOT / "honbu" / "policy.json"
 AGENTS_DIR = ROOT / ".github" / "agents"
 DEFAULT_ROLES = {
@@ -370,6 +372,78 @@ def buin_profile(department_id: str, department_name: str, role_id: str, role_na
     )
 
 
+def organization_markdown(registry: dict) -> str:
+    def cell(value: str) -> str:
+        return html.escape(value, quote=True).replace("|", "&#124;").replace("`", "&#96;").replace("[", "&#91;").replace("]", "&#93;")
+
+    departments = sorted(registry["departments"].items())
+    lines = [
+        "# 本部の組織図",
+        "",
+        "正本は `honbu\\registry.json`。このファイルは台帳から生成するため、直接編集しない。",
+        "部署・役割の追加時に自動更新する。再生成: `python scripts\\org.py org-chart`。",
+        "部署の担当範囲は各部のミッション、再利用できる知見は各部の知財索引で確認する。",
+        "",
+        "```mermaid",
+        "flowchart TD",
+        '    president["社長（人間）"] --> headquarters["本部長<br/>honbucho"]',
+    ]
+    for index, (_, department) in enumerate(departments):
+        node = f"department{index}"
+        lines.append(f'    headquarters --> {node}["{html.escape(department["name"], quote=True)}<br/>部長: {department["head"]}"]')
+        for member_index, (_, member) in enumerate(sorted(department["members"].items())):
+            lines.append(f'    {node} --> {node}member{member_index}["{html.escape(member["name"], quote=True)}<br/>{member["agent"]}"]')
+    lines += ["```", "", "## 部署一覧", ""]
+    if not departments:
+        lines += ["登録済みの部署はありません。", ""]
+    else:
+        lines += [
+            "| 部署 | 部ID | 部長 | ミッション | 知財索引 |",
+            "|---|---|---|---|---|",
+        ]
+        for department_id, department in departments:
+            prefix = f"../departments/{department_id}"
+            lines.append(
+                f'| {cell(department["name"])} | `{department_id}` | `{department["head"]}` '
+                f"| [担当範囲]({prefix}/mission.md) | [知財]({prefix}/knowledge/index.md) |"
+            )
+        for department_id, department in departments:
+            lines += [
+                "",
+                f'## {cell(department["name"])}の部員',
+                "",
+                "| 役割 | エージェントID | 担当すること |",
+                "|---|---|---|",
+            ]
+            for _, member in sorted(department["members"].items()):
+                lines.append(f'| {cell(member["name"])} | `{member["agent"]}` | {cell(member["purpose"])} |')
+        lines.append("")
+    lines += [
+        "## 部門間で協働するとき",
+        "",
+        "- 計画時に他部署の担当範囲と既存知財を確認し、協働が有効か検討する。協働のためだけに分業を増やさない。",
+        "- 協働が必要なら、依頼内容・成果物・依存関係・受入条件・候補部署を本部長に提案する。",
+        "- 本部長が担当部長間の分担と順序を調整する。各部長は自部の部員に委任し、他部の計画・知財を直接更新しない。",
+        "- 成果と知財は保存先・参照IDとともに受け渡す。登録があっても、担当セッションの稼働や空きを保証するものではない。",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def organization_changes(registry: dict) -> dict[Path, tuple[bytes | None, bytes]]:
+    before = ORGANIZATION_PATH.read_bytes() if ORGANIZATION_PATH.exists() else None
+    after = organization_markdown(registry).encode("utf-8")
+    return {} if before == after else {ORGANIZATION_PATH: (before, after)}
+
+
+def org_chart(_: argparse.Namespace) -> None:
+    with locked():
+        registry, _, _, _, _ = load_config()
+        require_honbu_mission()
+        apply_changes(organization_changes(registry))
+    print("本部の組織図を更新しました: honbu\\organization.md")
+
+
 def create_department(args: argparse.Namespace) -> None:
     department_id = slug(args.id, "部ID")
     name = single_line(args.name, "部名", 120)
@@ -407,6 +481,7 @@ def create_department(args: argparse.Namespace) -> None:
         changes[ROOT / "honbu" / "decisions" / f"department-{department_id}.md"] = (None, decision.encode("utf-8"))
         changes[MODEL_PATH] = (models_raw, json_bytes(models))
         changes[REGISTRY_PATH] = (registry_raw, json_bytes(registry))
+        changes.update(organization_changes(registry))
         apply_changes(changes)
     print(f"{name}を作成しました。部長: {head}、初期部員: {len(DEFAULT_ROLES)}名。計画は未作成です。")
 
@@ -440,6 +515,7 @@ def add_role(args: argparse.Namespace) -> None:
             MODEL_PATH: (models_raw, json_bytes(models)),
             REGISTRY_PATH: (registry_raw, json_bytes(registry)),
         }
+        changes.update(organization_changes(registry))
         apply_changes(changes)
     print(f"部員を作成し、本部への事後報告を残しました: {agent}")
 
@@ -508,6 +584,7 @@ def main() -> None:
         print(f"モデル設定は一致しています（{len(expected)}エージェント）。")
 
     commands.add_parser("check-models", help="モデルマップと定義の一致を確認する").set_defaults(action=check_models)
+    commands.add_parser("org-chart", help="台帳から組織図と部署・部員の案内を更新する").set_defaults(action=org_chart)
     args = parser.parse_args()
     try:
         args.action(args)
