@@ -152,22 +152,58 @@ class OrganizationTests(unittest.TestCase):
         self.confirm_honbu("<!-- 空 -->")
         self.run_org("check", "--department", "research", succeeds=False)
 
-    def test_completed_milestone_requires_human_approval(self):
+    def test_department_head_can_complete_milestone_and_proceed_without_human_approval(self):
         self.confirm_honbu()
         self.create_department()
         self.make_plan()
         plan = self.root / "departments" / "research" / "plan.md"
         content = plan.read_text(encoding="utf-8").replace("[ ] T1", "[x] T1")
         plan.write_text(content, encoding="utf-8")
-        self.assertIn("人間の確認", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
-        content = content.replace("状態: 進行中", "状態: 確認待ち")
-        plan.write_text(content, encoding="utf-8")
-        self.assertIn("確認待ち", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
-        content = content.replace("状態: 確認待ち", "状態: 承認済み")
+        result = self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
+        self.assertIn("部長が完了条件を確認", result.stderr)
+        content = content.replace("状態: 進行中", "状態: 完了")
+        content += "\n### M2: 資料を作る | 状態: 未着手\n\n- [ ] T2: 資料作成 | 担当: ドキュメント\n"
         plan.write_text(content, encoding="utf-8")
         self.run_org("check", "--department", "research", "--require-plan")
-        plan.write_text(content.replace("[x] T1", "[ ] T1"), encoding="utf-8")
-        self.assertIn("未完了", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
+        self.add_role()
+
+    def test_unresolved_decision_blocks_until_recorded_decision_is_resolved(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.make_plan()
+        plan = self.root / "departments" / "research" / "plan.md"
+        content = plan.read_text(encoding="utf-8").replace("[ ] T1", "[x] T1").replace("状態: 進行中", "状態: 確認待ち")
+        content += "\n## 判断待ち・変更履歴\n\n- 判断事項: 部門間の担当調整 | 判断者: 本部長 | 影響範囲: M1\n"
+        plan.write_text(content, encoding="utf-8")
+        result = self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
+        self.assertIn("未解決の判断", result.stderr)
+        self.assertNotIn("人間の確認", result.stderr)
+        self.add_role(succeeds=False)
+        content = content.replace("状態: 確認待ち", "状態: 完了")
+        content += "- 解決結果: 本部長が担当を裁定した。\n"
+        plan.write_text(content, encoding="utf-8")
+        self.run_org("check", "--department", "research", "--require-plan")
+
+    def test_completed_and_legacy_accepted_statuses_require_all_tasks_done(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.make_plan()
+        plan = self.root / "departments" / "research" / "plan.md"
+        original = plan.read_text(encoding="utf-8")
+        for state in ("完了", "承認済み"):
+            with self.subTest(state=state):
+                content = original.replace("状態: 進行中", f"状態: {state}")
+                plan.write_text(content, encoding="utf-8")
+                self.assertIn("未完了", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
+                plan.write_text(content.replace("[ ] T1", "[X] T1"), encoding="utf-8")
+                self.run_org("check", "--department", "research", "--require-plan")
+
+    def test_generated_head_is_authorized_to_accept_and_proceed(self):
+        self.confirm_honbu()
+        self.create_department()
+        profile = (self.root / ".github" / "agents" / "research-bucho.agent.md").read_text(encoding="utf-8")
+        self.assertIn("次工程への移行は自分で判断", profile)
+        self.assertIn("人間や本部長の定例承認を待たない", profile)
 
     def test_model_changes_sync_profiles_and_preserve_crlf(self):
         profile = self.root / ".github" / "agents" / "honbucho.agent.md"

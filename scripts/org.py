@@ -124,16 +124,17 @@ def require_department(department_id: str, registry: dict, require_plan: bool) -
         if not milestones:
             fail(f"departments\\{department_id}\\plan.md にマイルストーンとタスクを記入してください。")
         for heading, content in milestones:
-            state = re.search(r"(?:^|\|)[ \t]*状態:[ \t]*(未着手|進行中|確認待ち|承認済み)[ \t]*(?:\||$)", heading)
+            state = re.search(r"(?:^|\|)[ \t]*状態:[ \t]*(未着手|進行中|確認待ち|完了|承認済み)[ \t]*(?:\||$)", heading)
             tasks = re.findall(r"(?m)^-[ \t]+\[([ xX])\][ \t]+\S", content)
             if not state or not tasks:
                 fail(f"マイルストーンの状態とタスクを記入してください: {heading}")
             if state.group(1) == "確認待ち":
-                fail(f"マイルストーンは人間の確認待ちです: {heading}")
-            if all(task.lower() == "x" for task in tasks) and state.group(1) != "承認済み":
-                fail(f"完了したマイルストーンの人間の確認を待ってください: {heading}")
-            if state.group(1) == "承認済み" and any(task == " " for task in tasks):
-                fail(f"未完了タスクのあるマイルストーンは承認済みにできません: {heading}")
+                fail(f"マイルストーンに未解決の判断があります。記録した判断者の回答を確認してください: {heading}")
+            completed = state.group(1) in {"完了", "承認済み"}
+            if all(task.lower() == "x" for task in tasks) and not completed:
+                fail(f"部長が完了条件を確認し、マイルストーンを「完了」にしてください: {heading}")
+            if completed and any(task == " " for task in tasks):
+                fail(f"未完了タスクのあるマイルストーンは完了扱いにできません: {heading}")
 
 
 def profile_parts(path: Path) -> tuple[bytes, str, str, bool, int, int]:
