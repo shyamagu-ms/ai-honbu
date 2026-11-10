@@ -205,6 +205,21 @@ class OrganizationTests(unittest.TestCase):
         self.assertIn("次工程への移行は自分で判断", profile)
         self.assertIn("人間や本部長の定例承認を待たない", profile)
 
+    def test_generated_head_delegates_production_and_cannot_silently_substitute(self):
+        self.confirm_honbu()
+        self.create_department()
+        profile = (self.root / ".github" / "agents" / "research-bucho.agent.md").read_text(encoding="utf-8")
+        for rule in (
+            "実制作と成果物の修正は部員に委任し、部長は代行しない",
+            "既存の検査・閲覧ツールを用いた受入確認は行ってよい",
+            "成果物や制作コードを自分で書き換えない",
+            "`buin-create` で必要な部員を追加するか、`escalate` で本部長へ問題を上げる",
+            "黙って兼任しない",
+            "RUN・タスク記録に実際の実行者",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, profile)
+
     def test_model_changes_sync_profiles_and_preserve_crlf(self):
         profile = self.root / ".github" / "agents" / "honbucho.agent.md"
         original = profile.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")

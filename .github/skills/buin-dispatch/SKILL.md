@@ -6,7 +6,7 @@ description: 部長が部の計画に沿って、適切なカスタム部員へ�
 # 部員に依頼する
 
 1. `python scripts\org.py check --department <部ID> --require-plan` を実行する。台帳から部員ID、`model-map.json` からそのモデルを確認する。
-2. `departments\<部ID>\knowledge\index.md` を調べ、関連知財のIDと必要な内容を依頼に含める。タスクID、目的、範囲、完了条件、成果物、振り返りも指定する。
+2. `departments\<部ID>\knowledge\index.md` を調べ、関連知財のIDと必要な内容を依頼に含める。タスクID、目的、範囲、完了条件、成果物、振り返りも指定する。実制作は部員、管理・受入判断は部長と分け、調査本文・画像・資料・コード等の制作と成果物の修正を部長自身に割り当てない。
 3. 指定したカスタム部員とモデルを渡せるなら、サブエージェントとして呼ぶ。モデルを指定できない場合は、設定が実際に適用されると確認できたときだけ定義やセッションからの継承を使う。
-4. それができない場合は、`create_session` の `name` に部名と役割を40字以内で、`kickoff` に `agent`・`model`・`mode: interactive`・`prompt` を指定し、`coordinate_with_creator: true`、`notify_on_idle: once` の子セッションを使う。理由を記録し、結果を部長に返すよう依頼する。どちらも使えない場合は止めて報告する。
-5. 成果、検証、知財ID、学び、問題を受け取り、タスク記録と振り返りに反映する。利用できない役割やモデルを別のものに黙って置き換えない。
+4. それができない場合は、`create_session` の `name` に部名と役割を40字以内で、`kickoff` に `agent`・`model`・`mode: interactive`・`prompt` を指定し、`coordinate_with_creator: true`、`notify_on_idle: once` の子セッションを使う。理由を記録し、結果を部長に返すよう依頼する。役割が不足する場合は `buin-create` で追加する。実行手段や指定モデルが使えない場合は、その仕事を止めて `escalate` で本部長へ報告し、部長が制作を代行しない。
+5. 成果、検証、知財ID、学び、問題を受け取り、実際の実行者（エージェントID・モデル）をタスク記録と振り返りに反映する。修正が必要なら担当部員に返す。利用できない役割やモデルを別のものに黙って置き換えない。
