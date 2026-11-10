@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960" role="img" aria-labelledby="title description">
   <title id="title">AI本部の全体像</title>
-  <desc id="description">社長（人間）が本部長とミッションを決め、本部長が各部の設置と部門間調整を担う。社長は各部長に直接確認・相談することもできる。部長は管理と受入判断、部員は調査・実装・ドキュメント・汎用事務の実作業を担い、振り返りを知財に蓄積する。</desc>
+  <desc id="description">社長（人間）が本部長とミッションを決め、本部長が各部の設置と部門間調整を担う。社長は各部長に直接確認・相談することもできる。部長は管理と受入判断を担い、必要な部員を増員して本部長へ事後報告する。調査・実装・ドキュメント・汎用事務の部員と、必要に応じて加える追加人員を並べ、振り返りを知財に蓄積する。</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
       <path d="M0 0 L10 5 L0 10 Z" fill="#495057"/>
@@ -42,11 +42,14 @@
   <text x="630" y="330" text-anchor="end" class="note">分担を調整</text>
   <text x="800" y="330" class="note">裁量を超える問題を相談</text>
 
-  <rect x="500" y="360" width="440" height="190" rx="8" class="box"/>
-  <text x="720" y="405" text-anchor="middle" class="heading">各部長</text>
-  <text x="530" y="450">計画・委任・進捗・受入判断</text>
-  <text x="530" y="490">振り返り・知財の管理</text>
-  <text x="530" y="530" class="note">通常業務は部長判断。制作は部員へ</text>
+  <g id="department-head">
+    <rect x="500" y="360" width="440" height="220" rx="8" class="box"/>
+    <text x="720" y="405" text-anchor="middle" class="heading">各部長</text>
+    <text x="530" y="450">計画・委任・進捗・受入判断</text>
+    <text x="530" y="490">振り返り・知財の管理</text>
+    <text x="530" y="530" class="note">通常業務は部長判断。制作は部員へ</text>
+    <text x="530" y="565" class="note">部員増員可能（本部長へ事後報告）</text>
+  </g>
 
   <rect x="60" y="360" width="380" height="190" rx="8" class="box"/>
   <text x="90" y="405" class="heading">組織図と部門協働</text>
@@ -54,24 +57,40 @@
   <text x="90" y="490" class="note">他部のミッション・知財を参照</text>
   <text x="90" y="530" class="note">本部長が部門間の分担を調整</text>
 
-  <path d="M720 550 V590 H210 V620" class="flow"/>
-  <path d="M720 590 H550 V620" class="flow"/>
-  <path d="M720 590 H890 V620" class="flow"/>
-  <path d="M720 590 H1230 V620" class="flow"/>
-  <text x="1020" y="582" class="note">部員に実制作・修正を委任</text>
+  <path d="M720 580 V620 H180 V650" class="flow"/>
+  <path d="M720 620 H450 V650" class="flow"/>
+  <path d="M720 620 V650" class="flow"/>
+  <path d="M720 620 H990 V650" class="flow"/>
+  <path id="additional-member-flow" d="M990 620 H1260 V650" class="flow" stroke-dasharray="6 5"/>
+  <text x="1020" y="610" class="note">部員に実制作・修正を委任</text>
 
-  <rect x="60" y="630" width="300" height="100" rx="8" class="box"/>
-  <text x="210" y="675" text-anchor="middle" class="heading">調査</text>
-  <text x="210" y="712" text-anchor="middle" class="note">情報・出典・根拠の整理</text>
-  <rect x="400" y="630" width="300" height="100" rx="8" class="box"/>
-  <text x="550" y="675" text-anchor="middle" class="heading">実装</text>
-  <text x="550" y="712" text-anchor="middle" class="note">実装と必要な検証</text>
-  <rect x="740" y="630" width="300" height="100" rx="8" class="box"/>
-  <text x="890" y="675" text-anchor="middle" class="heading">ドキュメント</text>
-  <text x="890" y="712" text-anchor="middle" class="note">資料・画像等の制作</text>
-  <rect x="1080" y="630" width="300" height="100" rx="8" class="box"/>
-  <text x="1230" y="675" text-anchor="middle" class="heading">汎用事務</text>
-  <text x="1230" y="712" text-anchor="middle" class="note">情報整理・連絡・事務</text>
+  <g id="member-cards">
+    <g id="research-member">
+      <rect x="60" y="660" width="240" height="100" rx="8" class="box"/>
+      <text x="180" y="705" text-anchor="middle" class="heading">調査</text>
+      <text x="180" y="742" text-anchor="middle" class="note">情報・出典の整理</text>
+    </g>
+    <g id="implementation-member">
+      <rect x="330" y="660" width="240" height="100" rx="8" class="box"/>
+      <text x="450" y="705" text-anchor="middle" class="heading">実装</text>
+      <text x="450" y="742" text-anchor="middle" class="note">実装と必要な検証</text>
+    </g>
+    <g id="documentation-member">
+      <rect x="600" y="660" width="240" height="100" rx="8" class="box"/>
+      <text x="720" y="705" text-anchor="middle" class="heading">ドキュメント</text>
+      <text x="720" y="742" text-anchor="middle" class="note">資料・画像等の制作</text>
+    </g>
+    <g id="administration-member">
+      <rect x="870" y="660" width="240" height="100" rx="8" class="box"/>
+      <text x="990" y="705" text-anchor="middle" class="heading">汎用事務</text>
+      <text x="990" y="742" text-anchor="middle" class="note">情報整理・連絡・事務</text>
+    </g>
+    <g id="additional-member">
+      <rect x="1140" y="660" width="240" height="100" rx="8" class="box" stroke-dasharray="8 6"/>
+      <text x="1260" y="705" text-anchor="middle" class="heading">＋追加人員</text>
+      <text x="1260" y="742" text-anchor="middle" class="note">必要な専門役を追加</text>
+    </g>
+  </g>
 
   <text x="60" y="790" class="heading">RUN → 成果の確認 → 振り返り → 知財 → 次の計画</text>
   <text x="60" y="835" class="note">各部長が部員を増員可能。本部長へ事後報告。担当部の計画・知財は担当部長が更新する。</text>
