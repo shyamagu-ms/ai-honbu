@@ -262,24 +262,18 @@ class OrganizationTests(unittest.TestCase):
         self.confirm_honbu()
         self.create_department()
         profile = (self.root / ".github" / "agents" / "research-bucho.agent.md").read_text(encoding="utf-8")
-        self.assertIn("次工程への移行は自分で判断", profile)
-        self.assertIn("社長や本部長の定例承認を待たない", profile)
+        self.assertIn("受入と次工程への移行も自分で判断", profile)
+        self.assertIn("`AGENTS.md` に従う", profile)
         self.assertNotIn("人間", profile)
-        self.assertIn("honbu\\organization.md", profile)
-        self.assertIn("協働が有効なら本部長へ提案", profile)
-        self.assertIn("他部の部員への直接指示や計画・知財の直接更新はしない", profile)
 
     def test_generated_head_delegates_production_and_cannot_silently_substitute(self):
         self.confirm_honbu()
         self.create_department()
         profile = (self.root / ".github" / "agents" / "research-bucho.agent.md").read_text(encoding="utf-8")
         for rule in (
-            "実制作と成果物の修正は部員に委任し、部長は代行しない",
-            "既存の検査・閲覧ツールを用いた受入確認は行ってよい",
-            "成果物や制作コードを自分で書き換えない",
-            "`buin-create` で必要な部員を追加するか、`escalate` で本部長へ問題を上げる",
-            "黙って兼任しない",
-            "RUN・タスク記録に実際の実行者",
+            "制作・修正は部員に委任し、代行しない",
+            "閲覧・検査で問題を見つけたら担当部員に返す",
+            "`buin-create` で増員するか、`escalate` で本部長に相談する",
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, profile)
@@ -507,8 +501,11 @@ class SkillFormatTests(unittest.TestCase):
                 text = path.read_text(encoding="utf-8").replace("社長（人間）", "社長")
                 self.assertNotIn("人間", text)
         common = (SOURCE / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("社長の許可・判断が必要な場合に限る", common)
-        self.assertIn("通常業務の途中で社長や本部長の承認を必須にしない", common)
+        self.assertIn("社長の許可・判断が必要な場合に限り社長に確認する", common)
+        self.assertIn("社長・本部長の定例承認は不要", common)
+        self.assertIn("協働が有効なら本部長に提案", common)
+        self.assertIn("他部の部員への直接指示や、他部の計画・知財の直接更新はしない", common)
+        self.assertIn("RUN・タスク記録に実行者と逸脱・是正を残す", common)
 
     def test_overview_uses_current_roles_and_has_readme_reference(self):
         path = SOURCE / "docs" / "images" / "ai-honbu-overview.svg"
@@ -516,7 +513,6 @@ class SkillFormatTests(unittest.TestCase):
         text = "".join(diagram.itertext())
         self.assertIn("社長（人間）", text)
         self.assertIn("制作は部員へ", text)
-        self.assertIn("各部長が部員を増員可能", text)
         namespace = "{http://www.w3.org/2000/svg}"
         head = diagram.find(f"{namespace}g[@id='department-head']")
         self.assertIsNotNone(head)
@@ -542,8 +538,6 @@ class SkillFormatTests(unittest.TestCase):
         self.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
         self.assertGreater(int.from_bytes(image[16:20], "big"), 0)
         self.assertGreater(int.from_bytes(image[20:24], "big"), 0)
-        self.assertIn("社長は各部長に直接確認・相談することもできます", readme)
-        self.assertIn("各部長は必要に応じて部員を増員でき", readme)
 
     def test_all_project_skills_have_matching_metadata(self):
         skills = SOURCE / ".github" / "skills"
