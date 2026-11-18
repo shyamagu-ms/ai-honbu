@@ -65,7 +65,7 @@ class OrganizationTests(unittest.TestCase):
         (self.root / "departments" / "research" / "plan.md").write_text(
             "# 計画\n\n- 状態: 作成済み\n\n## マイルストーン\n\n"
             "### M1: 情報を集める | 状態: 進行中\n\n"
-            "- [ ] T1: 情報収集 | 担当: 調査 | 完了条件: 根拠を示す\n",
+            "- [ ] T1: 情報収集 | 担当: 調査 | 完了条件: 根拠を示す | 依存: なし\n",
             encoding="utf-8",
         )
 
@@ -226,23 +226,54 @@ class OrganizationTests(unittest.TestCase):
         self.run_org("check", "--department", "research", "--require-plan")
         self.add_role()
 
-    def test_unresolved_decision_blocks_until_recorded_decision_is_resolved(self):
+    def test_unresolved_decision_blocks_only_affected_milestones(self):
         self.confirm_honbu()
         self.create_department()
         self.make_plan()
         plan = self.root / "departments" / "research" / "plan.md"
         content = plan.read_text(encoding="utf-8").replace("[ ] T1", "[x] T1").replace("状態: 進行中", "状態: 確認待ち")
-        content += "\n## 判断待ち・変更履歴\n\n- 判断事項: 部門間の担当調整 | 判断者: 本部長 | 影響範囲: M1\n"
-        plan.write_text(content, encoding="utf-8")
-        result = self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
-        self.assertIn("未解決の判断", result.stderr)
-        self.assertNotIn("社長の確認", result.stderr)
-        self.assertNotIn("人間の確認", result.stderr)
-        self.add_role(succeeds=False)
-        content = content.replace("状態: 確認待ち", "状態: 完了")
-        content += "- 解決結果: 本部長が担当を裁定した。\n"
+        content += (
+            "- [ ] T2: 追加調査 | 依存: なし\n\n"
+            "### M2: 資料作成 | 状態: 未着手\n\n"
+            "- [ ] T3: 資料作成 | 依存: T1\n"
+            "- [ ] T4: 資料整理 | 依存: なし\n\n"
+            "### M3: 資料公開 | 状態: 未着手\n\n"
+            "- [ ] T5: 資料公開 | 依存: T4\n\n"
+            "### M4: 独立した作業 | 状態: 未着手\n\n"
+            "- [ ] T6: 別件の調査 | 依存: なし\n\n"
+            "## 判断待ち・変更履歴\n\n- 判断事項: 部門間の担当調整 | 判断者: 本部長 | 影響範囲: M1\n"
+        )
         plan.write_text(content, encoding="utf-8")
         self.run_org("check", "--department", "research", "--require-plan")
+        for task in ("T2", "T3", "T4", "T5"):
+            with self.subTest(task=task):
+                result = self.run_org("check", "--department", "research", "--task", task, succeeds=False)
+                self.assertIn("未解決の判断", result.stderr)
+        self.run_org("check", "--department", "research", "--task", "T6")
+        self.add_role()
+        content = content.replace("状態: 確認待ち", "状態: 完了").replace("[ ] T2", "[x] T2")
+        content += "- 解決結果: 本部長が担当を裁定した。\n"
+        plan.write_text(content, encoding="utf-8")
+        self.run_org("check", "--department", "research", "--task", "T3")
+        result = self.run_org("check", "--department", "research", "--task", "T5", succeeds=False)
+        self.assertIn("依存タスクが未完了です: T4", result.stderr)
+
+    def test_task_check_requires_known_dependencies(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.make_plan()
+        plan = self.root / "departments" / "research" / "plan.md"
+        content = plan.read_text(encoding="utf-8")
+        for dependency, message in (("", "依存欄"), (" | 依存: T99", "依存先が計画にありません")):
+            with self.subTest(dependency=dependency):
+                plan.write_text(
+                    content.replace("状態: 進行中", "状態: 確認待ち")
+                    + f"\n### M2: 別件 | 状態: 未着手\n\n- [ ] T2: 資料作成{dependency}\n",
+                    encoding="utf-8",
+                )
+                self.run_org("check", "--department", "research", "--require-plan")
+                result = self.run_org("check", "--department", "research", "--task", "T2", succeeds=False)
+                self.assertIn(message, result.stderr)
 
     def test_completed_and_legacy_accepted_statuses_require_all_tasks_done(self):
         self.confirm_honbu()
@@ -505,7 +536,7 @@ class SkillFormatTests(unittest.TestCase):
         self.assertIn("社長・本部長の定例承認は不要", common)
         self.assertIn("協働が有効なら本部長に提案", common)
         self.assertIn("他部の部員への直接指示や、他部の計画・知財の直接更新はしない", common)
-        self.assertIn("RUN・タスク記録に実行者と逸脱・是正を残す", common)
+        self.assertIn("ラン記録に実行者と逸脱・是正を残す", common)
 
     def test_overview_uses_current_roles_and_has_readme_reference(self):
         path = SOURCE / "docs" / "images" / "ai-honbu-overview.svg"

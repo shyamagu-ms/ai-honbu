@@ -110,7 +110,7 @@ def require_honbu_mission() -> None:
     status_and_section(ROOT / "honbu" / "mission.md", "確定", "ミッション")
 
 
-def require_department(department_id: str, registry: dict, require_plan: bool) -> None:
+def require_department(department_id: str, registry: dict, require_plan: bool, task_id: str | None = None) -> None:
     slug(department_id, "部ID")
     if department_id not in registry["departments"]:
         fail(f"台帳に部がありません: {department_id}")
@@ -120,23 +120,85 @@ def require_department(department_id: str, registry: dict, require_plan: bool) -
     limit = policy.get("max_tasks_per_run")
     if type(limit) is not int or limit < 1:
         fail("honbu\\policy.json の max_tasks_per_run は正の整数にしてください。")
-    if require_plan:
+    if require_plan or task_id is not None:
         plan = status_and_section(department_dir / "plan.md", "作成済み", "マイルストーン")
         milestones = re.findall(r"(?ms)^###[ \t]+([^\n]+)\n(.*?)(?=^###[ \t]+|\Z)", plan)
         if not milestones:
             fail(f"departments\\{department_id}\\plan.md にマイルストーンとタスクを記入してください。")
+        parsed = []
         for heading, content in milestones:
             state = re.search(r"(?:^|\|)[ \t]*状態:[ \t]*(未着手|進行中|確認待ち|完了|承認済み)[ \t]*(?:\||$)", heading)
-            tasks = re.findall(r"(?m)^-[ \t]+\[([ xX])\][ \t]+\S", content)
+            tasks = re.findall(r"(?m)^-[ \t]+\[([ xX])\][ \t]+(\S[^\n]*)", content)
             if not state or not tasks:
                 fail(f"マイルストーンの状態とタスクを記入してください: {heading}")
-            if state.group(1) == "確認待ち":
-                fail(f"マイルストーンに未解決の判断があります。記録した判断者の回答を確認してください: {heading}")
             completed = state.group(1) in {"完了", "承認済み"}
-            if all(task.lower() == "x" for task in tasks) and not completed:
+            if all(mark.lower() == "x" for mark, _ in tasks) and not completed and state.group(1) != "確認待ち":
                 fail(f"部長が完了条件を確認し、マイルストーンを「完了」にしてください: {heading}")
-            if completed and any(task == " " for task in tasks):
+            if completed and any(mark == " " for mark, _ in tasks):
                 fail(f"未完了タスクのあるマイルストーンは完了扱いにできません: {heading}")
+            parsed.append((heading, state.group(1), tasks))
+        if task_id is not None:
+            require_runnable_task(parsed, task_id)
+
+
+TASK_ID = r"[A-Za-z0-9][A-Za-z0-9_-]*"
+
+
+def require_runnable_task(milestones: list[tuple[str, str, list[tuple[str, str]]]], task_id: str) -> None:
+    tasks: dict[str, tuple[int, str, str]] = {}
+    milestone_tasks: list[list[str]] = []
+    for index, (heading, _, lines) in enumerate(milestones):
+        ids = []
+        for mark, text in lines:
+            match = re.match(rf"({TASK_ID}):", text)
+            if not match:
+                fail(f"タスクに「T1:」のようなIDを付けてください: {heading}")
+            key = match.group(1)
+            if key in tasks:
+                fail(f"タスクIDが重複しています: {key}")
+            tasks[key] = (index, mark, text)
+            ids.append(key)
+        milestone_tasks.append(ids)
+
+    def dependencies(key: str) -> list[str]:
+        fields = re.findall(r"\|[ \t]*依存:[ \t]*([^|]*)", tasks[key][2])
+        if len(fields) == 1 and fields[0].strip() == "なし":
+            return []
+        if len(fields) != 1 or not re.fullmatch(rf"{TASK_ID}(?:[ \t]*,[ \t]*{TASK_ID})*", fields[0].strip()):
+            fail(f"{key} の依存欄に「なし」またはカンマ区切りのタスクIDを記入してください。")
+        ids = [part.strip() for part in fields[0].split(",")]
+        for dependency in ids:
+            if dependency == key:
+                fail(f"{key} は自分自身に依存できません。")
+            if dependency not in tasks:
+                fail(f"{key} の依存先が計画にありません: {dependency}")
+        return ids
+
+    if task_id not in tasks:
+        fail(f"タスクが計画にありません: {task_id}")
+    index, mark, _ = tasks[task_id]
+    if milestones[index][1] == "確認待ち":
+        fail(f"未解決の判断があるため {task_id} は実行できません: {milestones[index][0]}")
+    if mark != " ":
+        fail(f"タスクは完了済みです: {task_id}")
+
+    if any(state == "確認待ち" for _, state, _ in milestones):
+        pending = [index]
+        visited: set[int] = set()
+        while pending:
+            current = pending.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            heading, state, _ = milestones[current]
+            if state == "確認待ち":
+                fail(f"{task_id} は未解決の判断があるマイルストーンに依存しています: {heading}")
+            for key in milestone_tasks[current]:
+                pending.extend(tasks[dependency][0] for dependency in dependencies(key) if tasks[dependency][0] != current)
+
+    for dependency in dependencies(task_id):
+        if tasks[dependency][1] == " ":
+            fail(f"{task_id} の依存タスクが未完了です: {dependency}")
 
 
 def profile_parts(path: Path) -> tuple[bytes, str, str, bool, int, int]:
@@ -545,10 +607,13 @@ def check(args: argparse.Namespace) -> None:
     registry, _, _, _, _ = load_config()
     require_honbu_mission()
     if args.department:
-        require_department(args.department, registry, args.require_plan)
-    elif args.require_plan:
-        fail("--require-plan には --department が必要です。")
-    print("ミッション" + ("と計画" if args.require_plan else "") + "を確認しました。")
+        require_department(args.department, registry, args.require_plan, args.task)
+    elif args.require_plan or args.task is not None:
+        fail("--require-plan と --task には --department が必要です。")
+    if args.task is not None:
+        print(f"タスクを実行できます: {args.task}")
+    else:
+        print("ミッション" + ("と計画" if args.require_plan else "") + "を確認しました。")
 
 
 def main() -> None:
@@ -557,7 +622,8 @@ def main() -> None:
 
     check_parser = commands.add_parser("check", help="ミッションと必要に応じて計画を確認する")
     check_parser.add_argument("--department", help="部ID")
-    check_parser.add_argument("--require-plan", action="store_true", help="部の計画も確認する")
+    check_parser.add_argument("--require-plan", action="store_true", help="部の計画の形式と状態を確認する")
+    check_parser.add_argument("--task", metavar="タスクID", help="計画を確認し、指定タスクの実行可否を判定する")
     check_parser.set_defaults(action=check)
 
     create_parser = commands.add_parser("create-department", help="部長と初期部員を含む部を作る")

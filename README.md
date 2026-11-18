@@ -24,6 +24,12 @@ python scripts\org.py set-model honbucho gpt-6.1-sol
 
 `model-map.json` を直接編集した場合は、`python scripts\org.py sync-models` でエージェント定義に反映します。変更後は対象のセッションを開き直し、アプリでモデルを直接選ぶ場合は指定に合わせてください。
 
+## 計画と作業記録
+
+`--require-plan` は計画の形式と状態を確認します。着手前は `python scripts\org.py check --department <部ID> --task <タスクID>` で実行可否を確認してください。`確認待ち` のマイルストーンとそこに依存するマイルストーンは止まり、独立した作業は進められます。既存の計画に依存欄がなければ、着手前に実際の依存先を確認し、`依存: なし` または `依存: T1, T2` の形式で補ってください。作成済みの部員定義は自動更新されないため、着手時のチェックを [部員テンプレート](templates/agents/buin.agent.md.tmpl) に合わせてください。
+
+担当・完了条件・進捗は計画、実行ごとの担当者・成果・判断はラン記録、次に活かす学びは振り返りに残します。既存の記録を書き直す必要はありません。旧計画の `承認済み` は引き続き `完了` として読み込まれます。新規の計画には `完了` を使ってください。
+
 運用の詳細は[共通ルール](AGENTS.md)を参照してください。
 
 作者: [@shyamagu-ms](https://github.com/shyamagu-ms) · [MIT License](LICENSE)

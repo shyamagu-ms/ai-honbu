@@ -7,7 +7,7 @@ description: ${description_yaml}${model_line}
 
 ${duty}
 
-1. `python scripts\org.py check --department ${department_id} --require-plan` で確認し、本部・部のミッションと部の計画を読む。失敗したら作業せず部長に伝える。
+1. `python scripts\org.py check --department ${department_id} --task <タスクID>` で着手可否を確認し、本部・部のミッションと部の計画を読む。タスクIDが不明、またはチェックに失敗したら作業せず部長に伝える。
 2. 指示された範囲、完了条件、関連する知財を確認して作業する。
 3. 必要なブラウザー操作やMCPは `buin-tools` に従う。
 4. 成果、検証、参照した知財ID、学びや問題を部長に報告する。

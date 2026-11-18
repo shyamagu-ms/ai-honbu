@@ -12,5 +12,5 @@ description: 部長が必要な新しい役割の部員を作り、本部長へ�
    python scripts\org.py add-role --department research --id analysis --name "分析" --purpose "調査結果を分析し、判断材料を整理する"
    ```
 
-3. 生成された部員、モデルマップ、台帳、更新された `honbu\organization.md` を確認する。`honbu\requests` に事後報告が作られるので、本部長が連絡可能なら知らせる。事前承認は不要。
+3. 生成された部員、モデルマップ、台帳、更新された `honbu\organization.md` を確認する。`AGENTS.md` の増員ルールに従い、`honbu\requests` に生成された事後報告を本部長に知らせる。連絡できなければ記録を残すだけでよい。
 4. `buin-dispatch` に戻って新しい部員を呼ぶ。現在のセッションで見えなければ、同じチェックアウトの子セッションを使う。
