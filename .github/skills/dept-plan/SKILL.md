@@ -7,6 +7,7 @@ description: 部長が依頼に合わせて作業計画を作成・更新する�
 
 1. `python scripts\org.py check --department <部ID>` で本部と部のミッションを確認する。
    `python scripts\org.py org-chart` で組織図を更新し、`honbu\organization.md`・台帳・協働候補のミッションと知財索引を確認する。
+   自部の `departments\<部ID>\knowledge\index.md` から、依頼に関係する知財（手順・注意点・必要なタスクや完了条件）を選び、計画に反映する。反映した知財IDと反映先のタスクを計画に記す。該当がなければ「なし」と記す。
 2. ミッションと依頼に沿って `departments\<部ID>\plan.md` を作成・更新する。新規作成は `templates\record\plan.md` を使う。既存のID・進捗を保ち、完了済みのマイルストーンにはタスクを足さない。新しい作業には未使用のIDを付ける。管理は部長、制作・修正は部員に割り当てる。委任先がなければ増員か本部長への相談を計画する。
 3. マイルストーンの状態は `未着手`、`進行中`、`確認待ち`、`完了` のいずれかにする。タスクは `templates\record\plan.md` の形式で、部内で一意のタスクID・担当・完了条件を記す。依存欄は `なし` または `T1, T2` のような計画内のタスクIDで記す。不明な依存関係を `なし` とみなさない。
 4. 計画を書き終えてから `状態: 作成済み` にし、`python scripts\org.py check --department <部ID> --require-plan` で確認する。

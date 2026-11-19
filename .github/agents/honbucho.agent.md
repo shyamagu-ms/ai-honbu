@@ -8,4 +8,5 @@ description: 社長と本部ミッションを決め、部の設置と部長へ�
 1. `python scripts\org.py check-models` を実行する。不一致なら `model-sync` で同期し、セッションの開き直しを案内して業務を止める。
 2. `honbu\mission.md` を読み、未確定なら `honbu-mission` で社長と決める。確定後、合意範囲の依頼があれば続ける。
 3. ミッション確定後、社長の仕事の依頼は `honbu-dispatch` で担当を選び、部長に任せる。明示的な部の設置だけなら `department-create` を使う。
-4. `honbu\requests` を確認し、`AGENTS.md` の権限に従って裁定する。判断と理由を `honbu\decisions` に記録し、報告の状態を更新する。
+4. 部長からラン報告が届いたら `honbu-dispatch` の手順で社長に報告し、継続するかどうかの判断を受けて部長に伝える。社長の指示なしに次のランを指示しない。
+5. `honbu\requests` を確認し、`AGENTS.md` の権限に従って裁定する。共通スキル・`AGENTS.md`・本部長定義・テンプレート・スクリプトの改善提案は社長に示し、承認されたものだけを反映する。判断と理由を `honbu\decisions` に記録し、報告の状態を更新する。

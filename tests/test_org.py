@@ -117,6 +117,9 @@ class OrganizationTests(unittest.TestCase):
         for folder in ("daily", "tasks", "retros", "outputs"):
             self.assertTrue((self.root / "departments" / "research" / folder).is_dir())
         self.assertTrue((self.root / "departments" / "research" / "knowledge" / "manuals").is_dir())
+        member = (self.root / ".github" / "agents" / "research-buin-research.agent.md").read_text(encoding="utf-8")
+        self.assertIn("`departments\\research\\knowledge\\index.md` で関連する知財を確認", member)
+        self.assertIn("参照した知財IDごとに、役に立ったか", member)
         self.assertTrue((self.root / "honbu" / "decisions" / "department-research.md").is_file())
         self.run_org("check", "--department", "research")
         self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
@@ -293,7 +296,9 @@ class OrganizationTests(unittest.TestCase):
         self.confirm_honbu()
         self.create_department()
         profile = (self.root / ".github" / "agents" / "research-bucho.agent.md").read_text(encoding="utf-8")
-        self.assertIn("受入と次工程への移行も自分で判断", profile)
+        self.assertIn("ラン内のタスクの受入は自分で判断", profile)
+        self.assertIn("社長の継続指示を受けてから次のランを始める", profile)
+        self.assertIn("`process-improve`", profile)
         self.assertIn("`AGENTS.md` に従う", profile)
         self.assertNotIn("人間", profile)
 
@@ -533,7 +538,14 @@ class SkillFormatTests(unittest.TestCase):
                 self.assertNotIn("人間", text)
         common = (SOURCE / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("社長の許可・判断が必要な場合に限り社長に確認する", common)
-        self.assertIn("社長・本部長の定例承認は不要", common)
+        self.assertIn("次のランは社長の継続指示を受けてから始める", common)
+        self.assertIn("本部長を通じて社長の承認を得てから本部長が反映する", common)
+        run = (SOURCE / ".github" / "skills" / "dept-run" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("承認を待たずに次のランへ進む", run)
+        plan = (SOURCE / ".github" / "skills" / "dept-plan" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("自部の `departments\\<部ID>\\knowledge\\index.md`", plan)
+        retro = (SOURCE / ".github" / "skills" / "buin-retro" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("参照された知財IDごとに", retro)
         self.assertIn("協働が有効なら本部長に提案", common)
         self.assertIn("他部の部員への直接指示や、他部の計画・知財の直接更新はしない", common)
         self.assertIn("ラン記録に実行者と逸脱・是正を残す", common)
@@ -573,7 +585,7 @@ class SkillFormatTests(unittest.TestCase):
     def test_all_project_skills_have_matching_metadata(self):
         skills = SOURCE / ".github" / "skills"
         directories = [path for path in skills.iterdir() if path.is_dir()]
-        self.assertEqual(len(directories), 12)
+        self.assertEqual(len(directories), 13)
         for directory in directories:
             with self.subTest(skill=directory.name):
                 content = (directory / "SKILL.md").read_text(encoding="utf-8")
