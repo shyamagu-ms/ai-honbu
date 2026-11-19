@@ -1,3 +1,4 @@
 {
-  "max_tasks_per_run": 3
+  "max_tasks_per_run": 10,
+  "max_proxy_runs": 3
 }

@@ -414,6 +414,8 @@ class OrganizationTests(unittest.TestCase):
         self.create_department()
         (self.root / "honbu" / "policy.json").write_text('{"max_tasks_per_run": 0}\n', encoding="utf-8")
         self.assertIn("正の整数", self.run_org("check", "--department", "research", succeeds=False).stderr)
+        (self.root / "honbu" / "policy.json").write_text('{"max_tasks_per_run": 10, "max_proxy_runs": -1}\n', encoding="utf-8")
+        self.assertIn("max_proxy_runs", self.run_org("check", succeeds=False).stderr)
 
     def test_name_and_purpose_are_quoted_in_agent_frontmatter(self):
         self.confirm_honbu()
@@ -542,6 +544,7 @@ class SkillFormatTests(unittest.TestCase):
         self.assertIn("本部長を通じて社長の承認を得てから本部長が反映する", common)
         run = (SOURCE / ".github" / "skills" / "dept-run" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("承認を待たずに次のランへ進む", run)
+        self.assertIn("次のマイルストーンを1つ選び", run)
         plan = (SOURCE / ".github" / "skills" / "dept-plan" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("自部の `departments\\<部ID>\\knowledge\\index.md`", plan)
         retro = (SOURCE / ".github" / "skills" / "buin-retro" / "SKILL.md").read_text(encoding="utf-8")

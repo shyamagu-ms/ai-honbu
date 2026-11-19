@@ -110,16 +110,23 @@ def require_honbu_mission() -> None:
     status_and_section(ROOT / "honbu" / "mission.md", "確定", "ミッション")
 
 
+def require_policy() -> None:
+    policy, _ = read_json(POLICY_PATH)
+    limit = policy.get("max_tasks_per_run")
+    if type(limit) is not int or limit < 1:
+        fail("honbu\\policy.json の max_tasks_per_run は正の整数にしてください。")
+    proxy = policy.get("max_proxy_runs", 0)
+    if type(proxy) is not int or proxy < 0:
+        fail("honbu\\policy.json の max_proxy_runs は0以上の整数にしてください。")
+
+
 def require_department(department_id: str, registry: dict, require_plan: bool, task_id: str | None = None) -> None:
     slug(department_id, "部ID")
     if department_id not in registry["departments"]:
         fail(f"台帳に部がありません: {department_id}")
     department_dir = ROOT / "departments" / department_id
     status_and_section(department_dir / "mission.md", "確定", "ミッション")
-    policy, _ = read_json(POLICY_PATH)
-    limit = policy.get("max_tasks_per_run")
-    if type(limit) is not int or limit < 1:
-        fail("honbu\\policy.json の max_tasks_per_run は正の整数にしてください。")
+    require_policy()
     if require_plan or task_id is not None:
         plan = status_and_section(department_dir / "plan.md", "作成済み", "マイルストーン")
         milestones = re.findall(r"(?ms)^###[ \t]+([^\n]+)\n(.*?)(?=^###[ \t]+|\Z)", plan)
@@ -606,6 +613,7 @@ def sync_models(args: argparse.Namespace) -> None:
 def check(args: argparse.Namespace) -> None:
     registry, _, _, _, _ = load_config()
     require_honbu_mission()
+    require_policy()
     if args.department:
         require_department(args.department, registry, args.require_plan, args.task)
     elif args.require_plan or args.task is not None:
