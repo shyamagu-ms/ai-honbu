@@ -1,4 +1,5 @@
 {
   "max_tasks_per_run": 10,
-  "max_proxy_runs": 3
+  "max_proxy_runs": 3,
+  "max_members_per_department": 10
 }

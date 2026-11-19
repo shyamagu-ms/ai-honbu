@@ -5,8 +5,9 @@ description: モデルマップの変更をエージェント定義に反映し�
 
 # モデルを同期する
 
-1. モデルの指定を変更する場合は `python scripts\org.py set-model <エージェントID> <モデルID>` を実行する。
-2. `model-map.json` が直接編集された場合は `python scripts\org.py sync-models` を実行する。
-3. `python scripts\org.py check-models` で確認し、対象のセッションを開き直すよう知らせる。直接選んだセッションのモデル選択も一覧と合わせる。
+1. モデルの指定を変更する場合は `python scripts\org.py set-model <エージェントID> <モデルID>` を実行する。選ぶときは `honbu\model-guide.md` を目安にする。部長は自部の部長・部員のモデルを変えてよい。本部長はすべてのエージェントのモデルを変えてよい。
+2. 社長の指定が最優先。社長から本部長経由で指定されたら、本部長が反映し、`honbu\decisions\model-<エージェントID>.md` に「社長指定」と日時・モデル・理由を記録する。変更前にこの記録を確認し、社長指定のモデルは社長の指示なしに変えない。
+3. `model-map.json` が直接編集された場合は `python scripts\org.py sync-models` を実行する。
+4. `python scripts\org.py check-models` で確認し、対象のセッションを開き直すよう知らせる。直接選んだセッションのモデル選択も一覧と合わせる。
 
 存在しないエージェント、利用できないモデル、同期エラーはそのまま報告し、別モデルでの成功として扱わない。

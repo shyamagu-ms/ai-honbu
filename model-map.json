@@ -1,10 +1,6 @@
 {
   "defaults": {
     "bucho": "auto",
-    "research": "auto",
-    "implementation": "auto",
-    "documentation": "auto",
-    "administration": "auto",
     "additional": "auto"
   },
   "agents": {

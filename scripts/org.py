@@ -27,13 +27,8 @@ REGISTRY_PATH = ROOT / "honbu" / "registry.json"
 ORGANIZATION_PATH = ROOT / "honbu" / "organization.md"
 POLICY_PATH = ROOT / "honbu" / "policy.json"
 AGENTS_DIR = ROOT / ".github" / "agents"
-DEFAULT_ROLES = {
-    "research": ("調査", "情報と根拠を調べ、事実と推測を分けて報告する。"),
-    "implementation": ("実装", "依頼された実装と必要な検証を行う。"),
-    "documentation": ("ドキュメント", "正確で読みやすい資料を作成・更新する。"),
-    "administration": ("汎用事務", "情報整理、連絡、各種事務を進める。"),
-}
-DEFAULT_KEYS = {"bucho", *DEFAULT_ROLES, "additional"}
+DEFAULT_KEYS = {"bucho", "additional"}
+DEFAULT_MAX_MEMBERS = 10
 SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
@@ -110,7 +105,7 @@ def require_honbu_mission() -> None:
     status_and_section(ROOT / "honbu" / "mission.md", "確定", "ミッション")
 
 
-def require_policy() -> None:
+def require_policy() -> dict:
     policy, _ = read_json(POLICY_PATH)
     limit = policy.get("max_tasks_per_run")
     if type(limit) is not int or limit < 1:
@@ -118,6 +113,10 @@ def require_policy() -> None:
     proxy = policy.get("max_proxy_runs", 0)
     if type(proxy) is not int or proxy < 0:
         fail("honbu\\policy.json の max_proxy_runs は0以上の整数にしてください。")
+    maximum = policy.get("max_members_per_department", DEFAULT_MAX_MEMBERS)
+    if type(maximum) is not int or maximum < 1:
+        fail("honbu\\policy.json の max_members_per_department は正の整数にしてください。")
+    return {"max_members": maximum}
 
 
 def require_department(department_id: str, registry: dict, require_plan: bool, task_id: str | None = None) -> None:
@@ -270,8 +269,8 @@ def load_config(check_profiles: bool = True) -> tuple[dict, bytes, dict, bytes, 
     agents = models.get("agents")
     if not isinstance(departments, dict) or not isinstance(defaults, dict) or not isinstance(agents, dict):
         fail("台帳またはモデルマップの形式が不正です。")
-    if set(defaults) != DEFAULT_KEYS:
-        fail(f"model-map.json の defaults は次の項目にしてください: {', '.join(sorted(DEFAULT_KEYS))}")
+    if not DEFAULT_KEYS.issubset(defaults):
+        fail(f"model-map.json の defaults には次の項目が必要です: {', '.join(sorted(DEFAULT_KEYS))}")
     for key, value in defaults.items():
         model_id(value, f"defaults.{key}")
 
@@ -286,8 +285,8 @@ def load_config(check_profiles: bool = True) -> tuple[dict, bytes, dict, bytes, 
             fail(f"部長IDが不正または重複しています: {head}")
         expected.add(head)
         members = department.get("members")
-        if not isinstance(members, dict) or not set(DEFAULT_ROLES).issubset(members):
-            fail(f"{department_id} の初期部員4役が台帳にありません。")
+        if not isinstance(members, dict):
+            fail(f"{department_id} の部員の台帳が不正です。")
         for role_id, member in members.items():
             slug(role_id, "役割ID")
             if not isinstance(member, dict):
@@ -441,7 +440,7 @@ def buin_profile(department_id: str, department_name: str, role_id: str, role_na
     )
 
 
-def organization_markdown(registry: dict) -> str:
+def organization_markdown(registry: dict, agent_models: dict) -> str:
     def cell(value: str) -> str:
         return html.escape(value, quote=True).replace("|", "&#124;").replace("`", "&#96;").replace("[", "&#91;").replace("]", "&#93;")
 
@@ -450,8 +449,9 @@ def organization_markdown(registry: dict) -> str:
         "# 本部の組織図",
         "",
         "正本は `honbu\\registry.json`。このファイルは台帳から生成するため、直接編集しない。",
-        "部署・役割の追加時に自動更新する。再生成: `python scripts\\org.py org-chart`。",
+        "部署・役割の追加やモデル変更時に自動更新する。再生成: `python scripts\\org.py org-chart`。",
         "部署の担当範囲は各部のミッション、再利用できる知見は各部の知財索引で確認する。",
+        "モデルの正本は `model-map.json`、選び方の目安は `honbu\\model-guide.md`。",
         "",
         "```mermaid",
         "flowchart TD",
@@ -462,18 +462,19 @@ def organization_markdown(registry: dict) -> str:
         lines.append(f'    headquarters --> {node}["{html.escape(department["name"], quote=True)}<br/>部長: {department["head"]}"]')
         for member_index, (_, member) in enumerate(sorted(department["members"].items())):
             lines.append(f'    {node} --> {node}member{member_index}["{html.escape(member["name"], quote=True)}<br/>{member["agent"]}"]')
-    lines += ["```", "", "## 部署一覧", ""]
+    lines += ["```", "", f'本部長のモデル: `{agent_models.get("honbucho", "auto")}`', "", "## 部署一覧", ""]
     if not departments:
         lines += ["登録済みの部署はありません。", ""]
     else:
         lines += [
-            "| 部署 | 部ID | 部長 | ミッション | 知財索引 |",
-            "|---|---|---|---|---|",
+            "| 部署 | 部ID | 部長 | 部長のモデル | ミッション | 知財索引 |",
+            "|---|---|---|---|---|---|",
         ]
         for department_id, department in departments:
             prefix = f"../departments/{department_id}"
             lines.append(
                 f'| {cell(department["name"])} | `{department_id}` | `{department["head"]}` '
+                f'| `{agent_models.get(department["head"], "auto")}` '
                 f"| [担当範囲]({prefix}/mission.md) | [知財]({prefix}/knowledge/index.md) |"
             )
         for department_id, department in departments:
@@ -481,11 +482,20 @@ def organization_markdown(registry: dict) -> str:
                 "",
                 f'## {cell(department["name"])}の部員',
                 "",
-                "| 役割 | エージェントID | 担当すること |",
-                "|---|---|---|",
             ]
-            for _, member in sorted(department["members"].items()):
-                lines.append(f'| {cell(member["name"])} | `{member["agent"]}` | {cell(member["purpose"])} |')
+            members = sorted(department["members"].items())
+            if not members:
+                lines.append("部員はまだいません。部長が役割を考えて増員する。")
+                continue
+            lines += [
+                "| 役割 | エージェントID | モデル | 担当すること |",
+                "|---|---|---|---|",
+            ]
+            for _, member in members:
+                lines.append(
+                    f'| {cell(member["name"])} | `{member["agent"]}` | `{agent_models.get(member["agent"], "auto")}` '
+                    f'| {cell(member["purpose"])} |'
+                )
         lines.append("")
     lines += [
         "## 部門間で協働するとき",
@@ -499,17 +509,17 @@ def organization_markdown(registry: dict) -> str:
     return "\n".join(lines)
 
 
-def organization_changes(registry: dict) -> dict[Path, tuple[bytes | None, bytes]]:
+def organization_changes(registry: dict, agent_models: dict) -> dict[Path, tuple[bytes | None, bytes]]:
     before = ORGANIZATION_PATH.read_bytes() if ORGANIZATION_PATH.exists() else None
-    after = organization_markdown(registry).encode("utf-8")
+    after = organization_markdown(registry, agent_models).encode("utf-8")
     return {} if before == after else {ORGANIZATION_PATH: (before, after)}
 
 
 def org_chart(_: argparse.Namespace) -> None:
     with locked():
-        registry, _, _, _, _ = load_config()
+        registry, _, models, _, _ = load_config()
         require_honbu_mission()
-        apply_changes(organization_changes(registry))
+        apply_changes(organization_changes(registry, models["agents"]))
     print("本部の組織図を更新しました: honbu\\organization.md")
 
 
@@ -525,34 +535,39 @@ def create_department(args: argparse.Namespace) -> None:
             fail(f"既存の部やフォルダーは上書きしません: {department_id}")
 
         head = f"{department_id}-bucho"
-        prospective = {head, *(f"{department_id}-buin-{role}" for role in DEFAULT_ROLES)}
-        if prospective & expected or len(prospective) != len(DEFAULT_ROLES) + 1:
-            fail(f"生成するエージェントIDが既存のIDと重複します: {sorted(prospective & expected)}")
-        members = {}
+        if head in expected:
+            fail(f"生成するエージェントIDが既存のIDと重複します: {head}")
+        model = model_id(args.model, head) if args.model else models["defaults"]["bucho"]
         changes: dict[Path, tuple[bytes | None, bytes]] = {}
-        changes[agent_path(head)] = (None, bucho_profile(department_id, name, models["defaults"]["bucho"]).encode("utf-8"))
-        models["agents"][head] = models["defaults"]["bucho"]
-        for role_id, (role_name, purpose) in DEFAULT_ROLES.items():
-            agent = f"{department_id}-buin-{role_id}"
-            model = models["defaults"][role_id]
-            members[role_id] = {"name": role_name, "purpose": purpose, "agent": agent}
-            changes[agent_path(agent)] = (None, buin_profile(department_id, name, role_id, role_name, purpose, model).encode("utf-8"))
-            models["agents"][agent] = model
+        changes[agent_path(head)] = (None, bucho_profile(department_id, name, model).encode("utf-8"))
+        models["agents"][head] = model
 
-        registry["departments"][department_id] = {"name": name, "head": head, "members": members}
+        registry["departments"][department_id] = {"name": name, "head": head, "members": {}}
         changes[department_dir / "mission.md"] = (None, template(r"department\mission.md.tmpl", department_name=name, mission=mission).encode("utf-8"))
         changes[department_dir / "plan.md"] = (None, template(r"department\plan.md.tmpl", department_name=name).encode("utf-8"))
         changes[department_dir / "knowledge" / "index.md"] = (None, template(r"department\knowledge-index.md.tmpl", department_name=name).encode("utf-8"))
         for relative in ("daily", "tasks", "retros", "outputs", r"knowledge\manuals", r"knowledge\knowhow"):
             changes[department_dir / relative / ".gitkeep"] = (None, b"")
         date = datetime.now().astimezone().isoformat(timespec="seconds")
-        decision = f"# {name}の設置\n\n- 日時: {date}\n- 部ID: {department_id}\n- ミッション: {mission}\n- 部長: {head}\n"
+        decision = f"# {name}の設置\n\n- 日時: {date}\n- 部ID: {department_id}\n- ミッション: {mission}\n- 部長: {head}\n- 部長のモデル: {model}\n"
         changes[ROOT / "honbu" / "decisions" / f"department-{department_id}.md"] = (None, decision.encode("utf-8"))
         changes[MODEL_PATH] = (models_raw, json_bytes(models))
         changes[REGISTRY_PATH] = (registry_raw, json_bytes(registry))
-        changes.update(organization_changes(registry))
+        changes.update(organization_changes(registry, models["agents"]))
         apply_changes(changes)
-    print(f"{name}を作成しました。部長: {head}、初期部員: {len(DEFAULT_ROLES)}名。計画は未作成です。")
+    print(f"{name}を作成しました。部長: {head}（モデル: {model}）。部員はまだいません。計画は未作成です。")
+
+
+def approved_member_limit(department_id: str) -> int | None:
+    path = ROOT / "honbu" / "decisions" / f"member-limit-{department_id}.md"
+    if not path.is_file():
+        return None
+    text = read_text(path)
+    statuses = re.findall(r"(?m)^-[ \t]+状態:[ \t]*(.*?)[ \t]*$", text)
+    limits = re.findall(r"(?m)^-[ \t]+上限:[ \t]*(\d+)[ \t]*名?[ \t]*$", text)
+    if statuses != ["承認"] or len(limits) != 1:
+        return None
+    return int(limits[0])
 
 
 def add_role(args: argparse.Namespace) -> None:
@@ -568,7 +583,15 @@ def add_role(args: argparse.Namespace) -> None:
         agent = f"{department_id}-buin-{role_id}"
         if role_id in department["members"] or agent in expected:
             fail(f"既存の役割またはエージェントは上書きしません: {agent}")
-        model = models["defaults"]["additional"]
+        limit = require_policy()["max_members"]
+        if len(department["members"]) >= limit:
+            approved = approved_member_limit(department_id)
+            if approved is None or len(department["members"]) >= approved:
+                fail(
+                    f"部員は1部あたり{limit}名までです。超える場合は `escalate` で本部長の承認を得て、"
+                    f"本部長が honbu\\decisions\\member-limit-{department_id}.md に承認と上限を記録してください。"
+                )
+        model = model_id(args.model, agent) if args.model else models["defaults"]["additional"]
         profile = buin_profile(department_id, department["name"], role_id, role_name, purpose, model)
         department["members"][role_id] = {"name": role_name, "purpose": purpose, "agent": agent}
         models["agents"][agent] = model
@@ -576,7 +599,7 @@ def add_role(args: argparse.Namespace) -> None:
         report = (
             f"# {department['name']}の役割追加報告\n\n"
             f"- 状態: 未確認\n- 日時: {date}\n- 部員: {agent}\n- 役割: {role_name}\n"
-            f"- 内容: {purpose}\n- 扱い: 事後報告。事前承認は不要。\n"
+            f"- 内容: {purpose}\n- モデル: {model}\n- 扱い: 事後報告。事前承認は不要。\n"
         )
         changes = {
             agent_path(agent): (None, profile.encode("utf-8")),
@@ -584,14 +607,14 @@ def add_role(args: argparse.Namespace) -> None:
             MODEL_PATH: (models_raw, json_bytes(models)),
             REGISTRY_PATH: (registry_raw, json_bytes(registry)),
         }
-        changes.update(organization_changes(registry))
+        changes.update(organization_changes(registry, models["agents"]))
         apply_changes(changes)
-    print(f"部員を作成し、本部への事後報告を残しました: {agent}")
+    print(f"部員を作成し、本部への事後報告を残しました: {agent}（モデル: {model}）")
 
 
 def sync_models(args: argparse.Namespace) -> None:
     with locked():
-        _, _, models, models_raw, expected = load_config(check_profiles=False)
+        registry, _, models, models_raw, expected = load_config(check_profiles=False)
         if args.command == "set-model":
             if args.agent not in expected:
                 fail(f"台帳にないエージェントです: {args.agent}")
@@ -606,6 +629,8 @@ def sync_models(args: argparse.Namespace) -> None:
             after = json_bytes(models)
             if after != models_raw:
                 changes[MODEL_PATH] = (models_raw, after)
+        if ORGANIZATION_PATH.exists():
+            changes.update(organization_changes(registry, models["agents"]))
         apply_changes(changes)
     print(f"モデル設定を同期しました（変更ファイル: {len(changes)}）。対象セッションを開き直してください。")
 
@@ -634,10 +659,11 @@ def main() -> None:
     check_parser.add_argument("--task", metavar="タスクID", help="計画を確認し、指定タスクの実行可否を判定する")
     check_parser.set_defaults(action=check)
 
-    create_parser = commands.add_parser("create-department", help="部長と初期部員を含む部を作る")
+    create_parser = commands.add_parser("create-department", help="部長だけの部を作る（部員は部長が増やす）")
     create_parser.add_argument("--id", required=True)
     create_parser.add_argument("--name", required=True)
     create_parser.add_argument("--mission", required=True)
+    create_parser.add_argument("--model", help="部長のモデルID（省略時は defaults.bucho）")
     create_parser.set_defaults(action=create_department)
 
     role_parser = commands.add_parser("add-role", help="部員の役割を追加する")
@@ -645,6 +671,7 @@ def main() -> None:
     role_parser.add_argument("--id", required=True)
     role_parser.add_argument("--name", required=True)
     role_parser.add_argument("--purpose", required=True)
+    role_parser.add_argument("--model", help="部員のモデルID（省略時は defaults.additional）")
     role_parser.set_defaults(action=add_role)
 
     commands.add_parser("sync-models", help="モデルマップをエージェント定義に反映する").set_defaults(action=sync_models)

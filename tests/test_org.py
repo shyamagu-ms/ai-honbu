@@ -12,7 +12,7 @@ from unittest import mock
 
 
 SOURCE = Path(__file__).resolve().parents[1]
-ROLES = ("research", "implementation", "documentation", "administration")
+STAFF = ("member-a", "member-b", "member-c")
 
 
 class OrganizationTests(unittest.TestCase):
@@ -69,19 +69,24 @@ class OrganizationTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def add_role(self, succeeds=True):
+    def add_role(self, succeeds=True, role="analysis", *extra):
         return self.run_org(
             "add-role",
             "--department",
             "research",
             "--id",
-            "analysis",
+            role,
             "--name",
             "分析",
             "--purpose",
             "調査結果を分析する。",
+            *extra,
             succeeds=succeeds,
         )
+
+    def staff(self):
+        for role in STAFF:
+            self.add_role(True, role)
 
     def read_json(self, relative):
         return json.loads((self.root / relative).read_text(encoding="utf-8"))
@@ -99,7 +104,7 @@ class OrganizationTests(unittest.TestCase):
         self.confirm_honbu()
         self.run_org("check")
 
-    def test_department_creation_builds_five_agents_and_unstarted_plan(self):
+    def test_department_creation_builds_only_head_and_unstarted_plan(self):
         self.confirm_honbu()
         self.create_department()
         registry = self.read_json(Path("honbu") / "registry.json")
@@ -107,8 +112,8 @@ class OrganizationTests(unittest.TestCase):
         department = registry["departments"]["research"]
         self.assertEqual(department["name"], "調査部")
         self.assertEqual(department["head"], "research-bucho")
-        self.assertEqual(set(department["members"]), set(ROLES))
-        expected_agents = {"honbucho", "research-bucho", *(f"research-buin-{role}" for role in ROLES)}
+        self.assertEqual(department["members"], {})
+        expected_agents = {"honbucho", "research-bucho"}
         self.assertEqual(set(models["agents"]), expected_agents)
         for agent in expected_agents:
             profile = (self.root / ".github" / "agents" / f"{agent}.agent.md").read_text(encoding="utf-8")
@@ -117,12 +122,13 @@ class OrganizationTests(unittest.TestCase):
         for folder in ("daily", "tasks", "retros", "outputs"):
             self.assertTrue((self.root / "departments" / "research" / folder).is_dir())
         self.assertTrue((self.root / "departments" / "research" / "knowledge" / "manuals").is_dir())
-        member = (self.root / ".github" / "agents" / "research-buin-research.agent.md").read_text(encoding="utf-8")
+        self.make_plan()
+        self.add_role()
+        member = (self.root / ".github" / "agents" / "research-buin-analysis.agent.md").read_text(encoding="utf-8")
         self.assertIn("`departments\\research\\knowledge\\index.md` で関連する知財を確認", member)
         self.assertIn("参照した知財IDごとに、役に立ったか", member)
         self.assertTrue((self.root / "honbu" / "decisions" / "department-research.md").is_file())
         self.run_org("check", "--department", "research")
-        self.run_org("check", "--department", "research", "--require-plan", succeeds=False)
 
     def test_role_creation_requires_plan_and_writes_report(self):
         self.confirm_honbu()
@@ -139,6 +145,26 @@ class OrganizationTests(unittest.TestCase):
         self.assertTrue((self.root / "honbu" / "requests" / "role-research-analysis.md").is_file())
         self.assertIn("事前承認は不要", (self.root / "honbu" / "requests" / "role-research-analysis.md").read_text(encoding="utf-8"))
         self.add_role(succeeds=False)
+        self.add_role(True, "review-a", "--model", "claude-sonnet-5.5")
+        self.assertEqual(self.read_json("model-map.json")["agents"]["research-buin-review-a"], "claude-sonnet-5.5")
+        self.assertIn("- モデル: claude-sonnet-5.5", (self.root / "honbu" / "requests" / "role-research-review-a.md").read_text(encoding="utf-8"))
+        self.add_role(False, "invalid", "--model", "invalid model")
+
+    def test_member_cap_requires_approval(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.make_plan()
+        for index in range(10):
+            self.add_role(True, f"extra-{index}")
+        self.assertIn("本部長の承認", self.add_role(False, "extra-over").stderr)
+        self.assertFalse((self.root / ".github" / "agents" / "research-buin-extra-over.agent.md").exists())
+        approval = self.root / "honbu" / "decisions" / "member-limit-research.md"
+        approval.parent.mkdir(parents=True, exist_ok=True)
+        approval.write_text("# 部員上限\n\n- 状態: 未対応\n- 上限: 11名\n", encoding="utf-8")
+        self.add_role(False, "extra-over")
+        approval.write_text("# 部員上限\n\n- 状態: 承認\n- 上限: 11名\n", encoding="utf-8")
+        self.add_role(True, "extra-over")
+        self.add_role(False, "extra-over-2")
 
     def test_organization_chart_requires_mission_and_handles_no_departments(self):
         self.run_org("org-chart", succeeds=False)
@@ -158,9 +184,9 @@ class OrganizationTests(unittest.TestCase):
         self.assertIn('headquarters --> department0["調査部<br/>部長: research-bucho"]', content)
         self.assertIn("../departments/research/mission.md", content)
         self.assertIn("../departments/research/knowledge/index.md", content)
-        for role in ROLES:
-            with self.subTest(role=role):
-                self.assertIn(f"research-buin-{role}", content)
+        self.assertIn("部員はまだいません", content)
+        self.assertIn("| `research-bucho` | `auto` |", content)
+        self.assertIn("honbu\\model-guide.md", content)
         self.assertIn("他部の計画・知財を直接更新しない", content)
 
     def test_chart_tracks_multiple_departments_and_additional_roles(self):
@@ -175,7 +201,8 @@ class OrganizationTests(unittest.TestCase):
         self.assertIn('headquarters --> department1["調査部<br/>部長: research-bucho"]', content)
         self.assertIn("research-buin-analysis", content)
         self.assertIn("調査結果を分析する。", content)
-        self.assertIn("engineering-buin-implementation", content)
+        self.assertIn("| `research-buin-analysis` | `auto` |", content)
+        self.assertIn("engineering-bucho", content)
         before = chart.read_bytes()
         self.run_org("org-chart")
         self.assertEqual(chart.read_bytes(), before)
@@ -233,6 +260,7 @@ class OrganizationTests(unittest.TestCase):
         self.confirm_honbu()
         self.create_department()
         self.make_plan()
+        self.staff()
         plan = self.root / "departments" / "research" / "plan.md"
         content = plan.read_text(encoding="utf-8").replace("[ ] T1", "[x] T1").replace("状態: 進行中", "状態: 確認待ち")
         content += (
@@ -265,6 +293,7 @@ class OrganizationTests(unittest.TestCase):
         self.confirm_honbu()
         self.create_department()
         self.make_plan()
+        self.staff()
         plan = self.root / "departments" / "research" / "plan.md"
         content = plan.read_text(encoding="utf-8")
         for dependency, message in (("", "依存欄"), (" | 依存: T99", "依存先が計画にありません")):
@@ -337,25 +366,29 @@ class OrganizationTests(unittest.TestCase):
         self.run_org("set-model", "unknown", "auto", succeeds=False)
         self.run_org("set-model", "honbucho", "invalid model", succeeds=False)
 
-    def test_created_agents_use_role_defaults_and_can_have_individual_models(self):
+    def test_created_agents_use_defaults_or_explicit_models(self):
         self.confirm_honbu()
         model_path = self.root / "model-map.json"
         models = self.read_json("model-map.json")
-        models["defaults"]["research"] = "claude-haiku-4.5"
+        models["defaults"]["bucho"] = "claude-opus-5.5"
         models["defaults"]["additional"] = "gpt-6.1-sol"
+        models["defaults"]["research"] = "claude-haiku-4.5"
         model_path.write_text(json.dumps(models, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         self.create_department()
+        self.run_org("create-department", "--id", "engineering", "--name", "開発部", "--mission", "作る。", "--model", "mai-code-2")
         self.make_plan()
         self.add_role()
         models = self.read_json("model-map.json")
-        self.assertEqual(models["agents"]["research-buin-research"], "claude-haiku-4.5")
+        self.assertEqual(models["agents"]["research-bucho"], "claude-opus-5.5")
+        self.assertEqual(models["agents"]["engineering-bucho"], "mai-code-2")
         self.assertEqual(models["agents"]["research-buin-analysis"], "gpt-6.1-sol")
-        self.run_org("set-model", "research-buin-analysis", "auto")
+        self.run_org("set-model", "research-buin-analysis", "gpt-6-luna")
+        self.assertIn("| `research-buin-analysis` | `gpt-6-luna` |", (self.root / "honbu" / "organization.md").read_text(encoding="utf-8"))
         self.run_org("check-models")
 
     def test_collision_never_overwrites_existing_file_or_changes_registry(self):
         self.confirm_honbu()
-        existing = self.root / ".github" / "agents" / "research-buin-research.agent.md"
+        existing = self.root / ".github" / "agents" / "research-bucho.agent.md"
         existing.write_text("既存の内容", encoding="utf-8")
         old_registry = (self.root / "honbu" / "registry.json").read_bytes()
         old_models = (self.root / "model-map.json").read_bytes()
@@ -434,7 +467,8 @@ class OrganizationTests(unittest.TestCase):
         self.confirm_honbu()
         self.create_department()
         self.make_plan()
-        for agent, role in (("research-bucho", "部長"), ("research-buin-research", "調査")):
+        self.add_role(True, "research")
+        for agent, role in (("research-bucho", "部長"), ("research-buin-research", "分析")):
             with self.subTest(agent=agent):
                 result = subprocess.run(
                     [
@@ -469,12 +503,10 @@ class OrganizationTests(unittest.TestCase):
         self.assertIsNotNone(executable, "Copilot CLIが見つかりません。")
         self.confirm_honbu()
         member_model = os.environ.get("AI_HONBU_TEST_MODEL", "auto")
-        model_path = self.root / "model-map.json"
-        models = self.read_json("model-map.json")
-        models["defaults"]["research"] = member_model
-        model_path.write_text(json.dumps(models, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         self.create_department()
         self.make_plan()
+        self.add_role(True, "research", "--model", member_model)
+        self.staff()
         result = subprocess.run(
             [
                 executable,

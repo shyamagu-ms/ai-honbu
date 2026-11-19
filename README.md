@@ -14,7 +14,11 @@ GitHub Copilotで、仕事をしながら育つAI組織をつくる試みです�
 
 ## モデルの指定
 
-[model-map.json](model-map.json) の `defaults` は新しく作る部長・部員の初期値、`agents` は作成済みのエージェントの設定です。初期値はすべて `auto` で、セッションのモデル選択を引き継ぎます。
+[model-map.json](model-map.json) の `defaults` は新しく作る部長（`bucho`）・部員（`additional`）の初期値、`agents` は作成済みのエージェントの設定です。初期値はすべて `auto` で、セッションのモデル選択を引き継ぎます。
+
+部を作ると部長だけが作られます。部員は部長が部の立ち上げ時に役割を考えて作ります（3名以上が目安、上限は1部10名で `honbu\policy.json` の `max_members_per_department`）。上限を超える増員には本部長の承認（`honbu\decisions\member-limit-<部ID>.md`）が必要です。既存の部の部員はそのまま使えます。
+
+本部長・部長は [モデル選択ガイド](honbu/model-guide.md) を目安に、`create-department --model` や `add-role --model` でモデルを選びます。ガイドは目安で、ほかのモデルを選んでもかまいません。社長が指定したモデルが最優先です。各エージェントのモデルは `honbu\organization.md` で確認できます。気になるモデルがあれば、本部長に変更を頼んでください。
 
 作成済みのエージェントのモデルは、エージェントIDとモデルIDを指定して変更します。例：
 
