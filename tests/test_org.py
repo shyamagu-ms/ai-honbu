@@ -127,6 +127,9 @@ class OrganizationTests(unittest.TestCase):
         member = (self.root / ".github" / "agents" / "research-buin-analysis.agent.md").read_text(encoding="utf-8")
         self.assertIn("`departments\\research\\knowledge\\index.md` で関連する知財を確認", member)
         self.assertIn("参照した知財IDごとに、役に立ったか", member)
+        self.assertIn("部長に報告して停止", member)
+        self.assertIn("同じタスクへの明示的な修正依頼だけ再開", member)
+        self.assertIn("引き継ぎ後は書き込まず", member)
         self.assertTrue((self.root / "honbu" / "decisions" / "department-research.md").is_file())
         self.run_org("check", "--department", "research")
 
@@ -321,12 +324,15 @@ class OrganizationTests(unittest.TestCase):
                 plan.write_text(content.replace("[ ] T1", "[X] T1"), encoding="utf-8")
                 self.run_org("check", "--department", "research", "--require-plan")
 
-    def test_generated_head_is_authorized_to_accept_and_proceed(self):
+    def test_generated_head_accepts_work_within_one_milestone(self):
         self.confirm_honbu()
         self.create_department()
         profile = (self.root / ".github" / "agents" / "research-bucho.agent.md").read_text(encoding="utf-8")
         self.assertIn("ラン内のタスクの受入は自分で判断", profile)
-        self.assertIn("社長の継続指示を受けてから次のランを始める", profile)
+        self.assertIn("担当は1マイルストーンに限る", profile)
+        self.assertIn("計画準備だけの依頼では実行しない", profile)
+        self.assertIn("次のマイルストーンは実行しない", profile)
+        self.assertIn("`dept-run` に従い", profile)
         self.assertIn("`process-improve`", profile)
         self.assertIn("`AGENTS.md` に従う", profile)
         self.assertNotIn("人間", profile)
@@ -576,7 +582,7 @@ class SkillFormatTests(unittest.TestCase):
         self.assertIn("本部長を通じて社長の承認を得てから本部長が反映する", common)
         run = (SOURCE / ".github" / "skills" / "dept-run" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("承認を待たずに次のランへ進む", run)
-        self.assertIn("次のマイルストーンを1つ選び", run)
+        self.assertIn("依頼されたマイルストーンだけを実行", run)
         plan = (SOURCE / ".github" / "skills" / "dept-plan" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("自部の `departments\\<部ID>\\knowledge\\index.md`", plan)
         retro = (SOURCE / ".github" / "skills" / "buin-retro" / "SKILL.md").read_text(encoding="utf-8")
@@ -584,6 +590,37 @@ class SkillFormatTests(unittest.TestCase):
         self.assertIn("協働が有効なら本部長に提案", common)
         self.assertIn("他部の部員への直接指示や、他部の計画・知財の直接更新はしない", common)
         self.assertIn("ラン記録に実行者と逸脱・是正を残す", common)
+
+    def test_session_lifecycle_covers_resume_handoff_and_member_fallback(self):
+        skills = SOURCE / ".github" / "skills"
+        cases = {
+            "honbu-dispatch": (
+                "マイルストーンごとに部長の子セッションを新規作成",
+                "保存・検査・停止の報告後に実行用を起動",
+                "未完了の同じマイルストーンは同じ部長へ再開",
+                "全部員の完了・停止と引き継ぎ保存を確認",
+                "セッションの新設・交代では回数を戻さない",
+                "安全に引き継げなければ社長に相談",
+            ),
+            "dept-run": (
+                "別マイルストーンには進まない",
+                "委任した全部員の完了・停止と成果保存",
+                "直接依頼は継続合意も記録して社長に直接報告",
+                "旧担当として共有ファイルを更新しない",
+            ),
+            "buin-dispatch": (
+                "タスクごとに新規サブエージェント",
+                "「子セッションの共通設定」でタスクごとに新規起動",
+                "同じタスクの修正だけは担当へ返してよい",
+                "別タスク・別マイルストーンでは再利用しない",
+            ),
+            "buin-create": ("同スキルの子セッション経路でタスクごとに新規起動",),
+        }
+        for skill, rules in cases.items():
+            text = (skills / skill / "SKILL.md").read_text(encoding="utf-8")
+            for rule in rules:
+                with self.subTest(skill=skill, rule=rule):
+                    self.assertIn(rule, text)
 
     def test_overview_uses_current_roles_and_has_readme_reference(self):
         path = SOURCE / "docs" / "images" / "ai-honbu-overview.svg"
