@@ -152,9 +152,7 @@ TASK_ID = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 
 def require_runnable_task(milestones: list[tuple[str, str, list[tuple[str, str]]]], task_id: str) -> None:
     tasks: dict[str, tuple[int, str, str]] = {}
-    milestone_tasks: list[list[str]] = []
     for index, (heading, _, lines) in enumerate(milestones):
-        ids = []
         for mark, text in lines:
             match = re.match(rf"({TASK_ID}):", text)
             if not match:
@@ -163,8 +161,6 @@ def require_runnable_task(milestones: list[tuple[str, str, list[tuple[str, str]]
             if key in tasks:
                 fail(f"タスクIDが重複しています: {key}")
             tasks[key] = (index, mark, text)
-            ids.append(key)
-        milestone_tasks.append(ids)
 
     def dependencies(key: str) -> list[str]:
         fields = re.findall(r"\|[ \t]*依存:[ \t]*([^|]*)", tasks[key][2])
@@ -189,18 +185,17 @@ def require_runnable_task(milestones: list[tuple[str, str, list[tuple[str, str]]
         fail(f"タスクは完了済みです: {task_id}")
 
     if any(state == "確認待ち" for _, state, _ in milestones):
-        pending = [index]
-        visited: set[int] = set()
+        pending = [task_id]
+        visited: set[str] = set()
         while pending:
             current = pending.pop()
             if current in visited:
                 continue
             visited.add(current)
-            heading, state, _ = milestones[current]
+            heading, state, _ = milestones[tasks[current][0]]
             if state == "確認待ち":
                 fail(f"{task_id} は未解決の判断があるマイルストーンに依存しています: {heading}")
-            for key in milestone_tasks[current]:
-                pending.extend(tasks[dependency][0] for dependency in dependencies(key) if tasks[dependency][0] != current)
+            pending.extend(dependencies(current))
 
     for dependency in dependencies(task_id):
         if tasks[dependency][1] == " ":

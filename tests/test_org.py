@@ -20,11 +20,26 @@ class OrganizationTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="ai-honbu-test-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        for directory in ("honbu", "templates", "scripts"):
+        for directory in ("templates", "scripts"):
             shutil.copytree(SOURCE / directory, self.root / directory)
-        shutil.copytree(SOURCE / ".github", self.root / ".github")
+        shutil.copytree(SOURCE / ".github" / "skills", self.root / ".github" / "skills")
+        agents = self.root / ".github" / "agents"
+        agents.mkdir()
+        head = SOURCE / ".github" / "agents" / "honbucho.agent.md"
+        header, body = head.read_text(encoding="utf-8").split("\n---\n", 1)
+        header = "\n".join(line for line in header.splitlines() if not line.startswith("model:"))
+        (agents / head.name).write_text(header + "\n---\n" + body, encoding="utf-8")
         shutil.copy2(SOURCE / "AGENTS.md", self.root / "AGENTS.md")
-        shutil.copy2(SOURCE / "model-map.json", self.root / "model-map.json")
+        (self.root / "honbu").mkdir()
+        (self.root / "honbu" / "mission.md").write_text(
+            "# 本部ミッション\n\n- 状態: 未確定\n\n## ミッション\n", encoding="utf-8"
+        )
+        for relative, value in (
+            (Path("honbu") / "registry.json", {"departments": {}}),
+            (Path("honbu") / "policy.json", {"max_tasks_per_run": 10, "max_proxy_runs": 3, "max_members_per_department": 10}),
+            (Path("model-map.json"), {"defaults": {"bucho": "auto", "additional": "auto"}, "agents": {"honbucho": "auto"}}),
+        ):
+            (self.root / relative).write_text(json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def run_org(self, *args, succeeds=True):
         env = os.environ.copy()
@@ -90,6 +105,30 @@ class OrganizationTests(unittest.TestCase):
 
     def read_json(self, relative):
         return json.loads((self.root / relative).read_text(encoding="utf-8"))
+
+    def test_fixture_is_independent_of_operational_state(self):
+        self.confirm_honbu()
+        self.create_department()
+        self.run_org("set-model", "honbucho", "gpt-6.1-sol")
+        models = self.read_json("model-map.json")
+        models["defaults"] = {"bucho": "claude-opus-5.5", "additional": "gpt-6.1-sol"}
+        (self.root / "model-map.json").write_text(json.dumps(models), encoding="utf-8")
+        (self.root / "honbu" / "policy.json").write_text(
+            '{"max_tasks_per_run": 10, "max_proxy_runs": 0, "max_members_per_department": 1}\n',
+            encoding="utf-8",
+        )
+        (self.root / "honbu" / ".org.lock").write_text("稼働中", encoding="utf-8")
+        before = {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        suite = unittest.TestSuite(OrganizationTests(name) for name in (
+            "test_headquarters_mission_must_be_confirmed_and_nonempty",
+            "test_department_creation_builds_only_head_and_unstarted_plan",
+            "test_member_cap_requires_approval",
+        ))
+        result = unittest.TestResult()
+        with mock.patch(f"{__name__}.SOURCE", self.root):
+            suite.run(result)
+        self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+        self.assertEqual(before, {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()})
 
     def test_headquarters_mission_must_be_confirmed_and_nonempty(self):
         self.run_org("check-models")
@@ -259,7 +298,7 @@ class OrganizationTests(unittest.TestCase):
         self.run_org("check", "--department", "research", "--require-plan")
         self.add_role()
 
-    def test_unresolved_decision_blocks_only_affected_milestones(self):
+    def test_unresolved_decision_blocks_only_dependent_tasks(self):
         self.confirm_honbu()
         self.create_department()
         self.make_plan()
@@ -270,20 +309,27 @@ class OrganizationTests(unittest.TestCase):
             "- [ ] T2: 追加調査 | 依存: なし\n\n"
             "### M2: 資料作成 | 状態: 未着手\n\n"
             "- [ ] T3: 資料作成 | 依存: T1\n"
-            "- [ ] T4: 資料整理 | 依存: なし\n\n"
+            "- [ ] T4: 資料整理 | 依存: なし\n"
+            "- [ ] T7: 資料検査 | 依存: T3\n\n"
             "### M3: 資料公開 | 状態: 未着手\n\n"
-            "- [ ] T5: 資料公開 | 依存: T4\n\n"
+            "- [ ] T5: 資料公開 | 依存: T4\n"
+            "- [ ] T8: 検査結果の公開 | 依存: T7\n\n"
             "### M4: 独立した作業 | 状態: 未着手\n\n"
             "- [ ] T6: 別件の調査 | 依存: なし\n\n"
             "## 判断待ち・変更履歴\n\n- 判断事項: 部門間の担当調整 | 判断者: 本部長 | 影響範囲: M1\n"
         )
         plan.write_text(content, encoding="utf-8")
         self.run_org("check", "--department", "research", "--require-plan")
-        for task in ("T2", "T3", "T4", "T5"):
+        for task in ("T2", "T3", "T7", "T8"):
             with self.subTest(task=task):
                 result = self.run_org("check", "--department", "research", "--task", task, succeeds=False)
                 self.assertIn("未解決の判断", result.stderr)
-        self.run_org("check", "--department", "research", "--task", "T6")
+        for task in ("T4", "T6"):
+            self.run_org("check", "--department", "research", "--task", task)
+        result = self.run_org("check", "--department", "research", "--task", "T5", succeeds=False)
+        self.assertIn("依存タスクが未完了です: T4", result.stderr)
+        plan.write_text(content.replace("[ ] T4", "[x] T4"), encoding="utf-8")
+        self.run_org("check", "--department", "research", "--task", "T5")
         self.add_role()
         content = content.replace("状態: 確認待ち", "状態: 完了").replace("[ ] T2", "[x] T2")
         content += "- 解決結果: 本部長が担当を裁定した。\n"
@@ -323,6 +369,29 @@ class OrganizationTests(unittest.TestCase):
                 self.assertIn("未完了", self.run_org("check", "--department", "research", "--require-plan", succeeds=False).stderr)
                 plan.write_text(content.replace("[ ] T1", "[X] T1"), encoding="utf-8")
                 self.run_org("check", "--department", "research", "--require-plan")
+
+    def test_reopening_resets_completed_tasks_and_preserves_dependency_gates(self):
+        self.confirm_honbu()
+        self.create_department()
+        plan = self.root / "departments" / "research" / "plan.md"
+        completed = (
+            "# 計画\n\n- 状態: 作成済み\n\n## マイルストーン\n\n"
+            "### M1: 調査 | 状態: 完了\n\n- [x] T1: 調査 | 依存: なし\n\n"
+            "### M2: 資料 | 状態: 完了\n\n"
+            "- [x] T2: 作成 | 依存: T1\n- [x] T3: 検査 | 依存: T2\n"
+        )
+        plan.write_text(completed, encoding="utf-8")
+        self.assertIn("完了済み", self.run_org("check", "--department", "research", "--task", "T1", succeeds=False).stderr)
+        unchecked = completed.replace("[x]", "[ ]")
+        plan.write_text(unchecked, encoding="utf-8")
+        self.assertIn("未完了タスク", self.run_org("check", "--department", "research", "--task", "T1", succeeds=False).stderr)
+        reopened = unchecked.replace("状態: 完了", "状態: 進行中")
+        plan.write_text(reopened, encoding="utf-8")
+        self.run_org("check", "--department", "research", "--task", "T1")
+        for task, dependency in (("T2", "T1"), ("T3", "T2")):
+            with self.subTest(task=task):
+                result = self.run_org("check", "--department", "research", "--task", task, succeeds=False)
+                self.assertIn(f"依存タスクが未完了です: {dependency}", result.stderr)
 
     def test_generated_head_accepts_work_within_one_milestone(self):
         self.confirm_honbu()
@@ -588,6 +657,8 @@ class SkillFormatTests(unittest.TestCase):
         retro = (SOURCE / ".github" / "skills" / "buin-retro" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("参照された知財IDごとに", retro)
         self.assertIn("協働が有効なら本部長に提案", common)
+        self.assertIn("判断・新規作業を伴わない事実照会は部長間で直接行い、自部に記録する", common)
+        self.assertIn("他部への作業依頼・優先順位の調整は本部長を通す", common)
         self.assertIn("他部の部員への直接指示や、他部の計画・知財の直接更新はしない", common)
         self.assertIn("ラン記録に実行者と逸脱・是正を残す", common)
 
@@ -598,13 +669,20 @@ class SkillFormatTests(unittest.TestCase):
                 "マイルストーンごとに部長の子セッションを新規作成",
                 "保存・検査・停止の報告後に実行用を起動",
                 "未完了の同じマイルストーンは同じ部長へ再開",
+                "完了後の再オープンや次のマイルストーンは",
                 "全部員の完了・停止と引き継ぎ保存を確認",
+                "部長を新規起動する",
                 "セッションの新設・交代では回数を戻さない",
                 "安全に引き継げなければ社長に相談",
             ),
             "dept-run": (
                 "別マイルストーンには進まない",
                 "委任した全部員の完了・停止と成果保存",
+                "同じ目的・完了条件の差し戻しは再オープン可",
+                "間接依存を含む",
+                "「再オープン: タスクID・理由」",
+                "目的・範囲の追加は新しいマイルストーン",
+                "再オープンも次のマイルストーンも新しい部長へ引き継ぐ",
                 "直接依頼は継続合意も記録して社長に直接報告",
                 "旧担当として共有ファイルを更新しない",
             ),
@@ -621,6 +699,20 @@ class SkillFormatTests(unittest.TestCase):
             for rule in rules:
                 with self.subTest(skill=skill, rule=rule):
                     self.assertIn(rule, text)
+
+    def test_child_sessions_use_messages_without_idle_notifications(self):
+        dispatch = (SOURCE / ".github" / "skills" / "honbu-dispatch" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("coordinate_with_creator: true", dispatch)
+        self.assertIn("報告・相談はメッセージで受け", dispatch)
+        self.assertNotIn("notify_on_idle", dispatch)
+
+    def test_review_and_acceptance_protect_existing_files(self):
+        skills = SOURCE / ".github" / "skills"
+        dispatch = (skills / "buin-dispatch" / "SKILL.md").read_text(encoding="utf-8")
+        run = (skills / "dept-run" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("レビューは対象ファイルを変更せず、書き込む試験は一時コピーで", dispatch)
+        self.assertIn("着手前の状態・作業後の差分", dispatch)
+        self.assertIn("作業前後の差分と対象ファイルに想定外の変更・空ファイルがないか確認", run)
 
     def test_overview_uses_current_roles_and_has_readme_reference(self):
         path = SOURCE / "docs" / "images" / "ai-honbu-overview.svg"
