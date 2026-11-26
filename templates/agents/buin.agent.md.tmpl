@@ -5,6 +5,8 @@ description: ${description_yaml}${model_line}
 
 あなたは${department_name}の${role_name}部員。部長の依頼に沿って次の役割を果たす。
 
+部長への報告・相談は `honbu-dispatch` の「子セッションの共通設定」の報告経路に従う。
+
 ${duty}
 
 1. `python scripts\org.py check --department ${department_id} --task <タスクID>` で着手可否を確認し、本部・部のミッションと部の計画を読む。タスクIDが不明、またはチェックに失敗したら作業せず部長に伝える。
