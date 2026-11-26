@@ -706,6 +706,38 @@ class SkillFormatTests(unittest.TestCase):
         self.assertIn("報告・相談はメッセージで受け", dispatch)
         self.assertNotIn("notify_on_idle", dispatch)
 
+    def test_launch_and_stop_exceptions_are_bounded(self):
+        skills = SOURCE / ".github" / "skills"
+        cases = {
+            "dept-plan": (
+                "検査結果と参照先を依頼元へ報告して停止",
+                "一括で依頼されたときは停止せず",
+                "計画した新しい役割を `buin-create` で作る",
+            ),
+            "dept-run": (
+                "一括で依頼されたときは止まらず続ける",
+                "当該タスクがその指摘対応だけを目的とする場合",
+                "独立した検証などの完了条件は省略しない",
+            ),
+            "honbu-dispatch": (
+                "部長は常に `create_session` で子セッションとして起動",
+                "指定の部員が `task` の呼び出し先にない場合だけ",
+            ),
+            "buin-dispatch": (
+                "指定の部員が `task` の呼び出し先にない場合だけ",
+                "子セッションで代用せず止め",
+            ),
+            "buin-create": (
+                "計画準備で作ったときはここで終える",
+                "サブエージェントとして呼べない間は、同スキルの子セッション経路",
+            ),
+        }
+        for skill, rules in cases.items():
+            text = (skills / skill / "SKILL.md").read_text(encoding="utf-8")
+            for rule in rules:
+                with self.subTest(skill=skill, rule=rule):
+                    self.assertIn(rule, text)
+
     def test_review_and_acceptance_protect_existing_files(self):
         skills = SOURCE / ".github" / "skills"
         dispatch = (skills / "buin-dispatch" / "SKILL.md").read_text(encoding="utf-8")
