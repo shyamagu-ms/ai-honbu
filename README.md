@@ -6,6 +6,10 @@ GitHub Copilotで、仕事をしながら育つAI組織をつくる試みです�
 
 [![AI本部の役割分担と、振り返りを次の仕事に活かす流れ](docs/images/ai-honbu-overview.png)](docs/images/ai-honbu-overview.svg)
 
+## 準備
+
+ブラウザー操作を行う場合は、[playwright-cli スキル](https://github.com/microsoft/playwright-cli/tree/main/skills/playwright-cli) を利用するエージェント環境に導入してください。
+
 ## 試し方
 
 1. Copilotアプリで、このリポジトリのローカルチェックアウトを開きます。分離した作業ツリーは使いません。`python` が実行できる環境が必要です。
