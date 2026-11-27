@@ -6,13 +6,16 @@ GitHub Copilotで、仕事をしながら育つAI組織をつくる試みです�
 
 [![AI本部の役割分担と、振り返りを次の仕事に活かす流れ](docs/images/ai-honbu-overview.png)](docs/images/ai-honbu-overview.svg)
 
-## 準備
+## 前提条件
 
-ブラウザー操作を行う場合は、[playwright-cli スキル](https://github.com/microsoft/playwright-cli/tree/main/skills/playwright-cli) を利用するエージェント環境に導入してください。
+- [GitHub Copilot App](https://github.com/github/app#install)（セッション管理の仕組み上、GitHub Copilot App の利用が前提です。VS Code などでは各部の作業が連携前に止まる場合があります）
+- リポジトリは worktree（分離した作業ツリー）ではなく、ローカルのチェックアウトのまま開くこと（各部が同じチェックアウト上で作業するため、worktree で開くと本部長が作業を止めます）
+- `python` が実行できる環境（組織の管理にスクリプトを使用します）
+- 部員にブラウザー操作を行わせる場合は、[playwright-cli スキル](https://github.com/microsoft/playwright-cli/tree/main/skills/playwright-cli) を利用するエージェント環境に導入すること
 
 ## 試し方
 
-1. Copilotアプリで、このリポジトリのローカルチェックアウトを開きます。分離した作業ツリーは使いません。`python` が実行できる環境が必要です。
+1. GitHub Copilot App で、このリポジトリのローカルチェックアウトを開きます。
 2. まだ製品のないIT会社の立ち上げを想定します。エージェントに `honbucho` を選び、「小さな町工場の事務作業を減らすソフトウェア会社を立ち上げたい」と話しかけ、ミッションを決めます。
 3. 「まず、町工場が電話やメールで受けた注文を見落とさないようにしたい。最初の製品を提案して」と頼みます。次に「納期の変更も現場に伝わるようにしたい」と伝え、前回の知見が活かされるか見てみます。
 
