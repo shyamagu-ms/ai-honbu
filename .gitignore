@@ -1,6 +1,25 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
+
+# AI本部の一時・ロックファイル
 honbu/.org.lock
 .org-*.tmp
 *.tmp
+
+# ブラウザー操作出力
 .playwright-cli/
+
+# 秘密情報・鍵
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS 自動生成ファイル
+.DS_Store
+Thumbs.db
+desktop.ini

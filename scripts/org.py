@@ -397,7 +397,7 @@ def apply_changes(changes: dict[Path, tuple[bytes | None, bytes]]) -> None:
         fail(f"更新に失敗したため、変更を取り消しました: {exc}")
 
 
-def template(relative: str, **values: str) -> str:
+def template(relative: str | Path, **values: str) -> str:
     path = ROOT / "templates" / relative
     try:
         return Template(read_text(path)).substitute(values)
@@ -412,7 +412,7 @@ def yaml_string(value: str) -> str:
 def bucho_profile(department_id: str, name: str, model: str) -> str:
     agent = f"{department_id}-bucho"
     return template(
-        r"agents\bucho.agent.md.tmpl",
+        Path("agents", "bucho.agent.md.tmpl"),
         agent_yaml=yaml_string(agent),
         description_yaml=yaml_string(f"{name}の部長。計画、部員への委任、知財を管理する。"),
         model_line="" if model == "auto" else "\nmodel: " + yaml_string(model),
@@ -424,7 +424,7 @@ def bucho_profile(department_id: str, name: str, model: str) -> str:
 def buin_profile(department_id: str, department_name: str, role_id: str, role_name: str, purpose: str, model: str) -> str:
     agent = f"{department_id}-buin-{role_id}"
     return template(
-        r"agents\buin.agent.md.tmpl",
+        Path("agents", "buin.agent.md.tmpl"),
         agent_yaml=yaml_string(agent),
         description_yaml=yaml_string(f"{department_name}の{role_name}部員。{purpose}"),
         model_line="" if model == "auto" else "\nmodel: " + yaml_string(model),
@@ -538,10 +538,10 @@ def create_department(args: argparse.Namespace) -> None:
         models["agents"][head] = model
 
         registry["departments"][department_id] = {"name": name, "head": head, "members": {}}
-        changes[department_dir / "mission.md"] = (None, template(r"department\mission.md.tmpl", department_name=name, mission=mission).encode("utf-8"))
-        changes[department_dir / "plan.md"] = (None, template(r"department\plan.md.tmpl", department_name=name).encode("utf-8"))
-        changes[department_dir / "knowledge" / "index.md"] = (None, template(r"department\knowledge-index.md.tmpl", department_name=name).encode("utf-8"))
-        for relative in ("daily", "tasks", "retros", "outputs", r"knowledge\manuals", r"knowledge\knowhow"):
+        changes[department_dir / "mission.md"] = (None, template(Path("department", "mission.md.tmpl"), department_name=name, mission=mission).encode("utf-8"))
+        changes[department_dir / "plan.md"] = (None, template(Path("department", "plan.md.tmpl"), department_name=name).encode("utf-8"))
+        changes[department_dir / "knowledge" / "index.md"] = (None, template(Path("department", "knowledge-index.md.tmpl"), department_name=name).encode("utf-8"))
+        for relative in ("daily", "tasks", "retros", "outputs", Path("knowledge", "manuals"), Path("knowledge", "knowhow")):
             changes[department_dir / relative / ".gitkeep"] = (None, b"")
         date = datetime.now().astimezone().isoformat(timespec="seconds")
         decision = f"# {name}の設置\n\n- 日時: {date}\n- 部ID: {department_id}\n- ミッション: {mission}\n- 部長: {head}\n- 部長のモデル: {model}\n"

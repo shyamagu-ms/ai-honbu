@@ -789,6 +789,18 @@ class SkillFormatTests(unittest.TestCase):
                 self.assertIn(f"\nname: {directory.name}\n", content)
                 self.assertIn("\ndescription: ", content)
 
+    def test_org_script_uses_portable_filesystem_paths(self):
+        script = (SOURCE / "scripts" / "org.py").read_text(encoding="utf-8")
+        for forbidden in (
+            r'r"agents\\',
+            r'r"department\\',
+            r'r"knowledge\\',
+            '"agents\\\\',
+            '"department\\\\',
+            '"knowledge\\\\',
+        ):
+            self.assertNotIn(forbidden, script)
+
 
 if __name__ == "__main__":
     unittest.main()
