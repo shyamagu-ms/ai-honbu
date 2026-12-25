@@ -29,6 +29,8 @@ POLICY_PATH = ROOT / "honbu" / "policy.json"
 AGENTS_DIR = ROOT / ".github" / "agents"
 DEFAULT_KEYS = {"bucho", "additional"}
 DEFAULT_MAX_MEMBERS = 10
+EXTERNAL_WORKSPACE_TYPES = {"branch", "worktree"}
+EXTERNAL_KEYS = {"path", "workspace_type", "project_id"}
 SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
@@ -62,6 +64,38 @@ def model_id(value: str, label: str) -> str:
     if not isinstance(value, str) or not MODEL_PATTERN.fullmatch(value):
         fail(f"{label}のモデルIDが不正です: {value!r}")
     return value
+
+
+def external_path_value(value: str, label: str) -> str:
+    cleaned = single_line(value, label, 1000)
+    if not (Path(cleaned).is_absolute() or bool(re.match(r"^[A-Za-z]:[\\/]", cleaned))):
+        fail(f"{label}は絶対パスで指定してください: {cleaned}")
+    return cleaned
+
+
+def external_workspace_type(value: str, label: str) -> str:
+    if not isinstance(value, str) or value not in EXTERNAL_WORKSPACE_TYPES:
+        allowed = ", ".join(sorted(EXTERNAL_WORKSPACE_TYPES))
+        fail(f"{label}は {allowed} のいずれかを指定してください: {value!r}")
+    return value
+
+
+def validate_external(raw: object, department_id: str) -> dict | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        fail(f"{department_id} の external 設定が不正です。")
+    extra = sorted(set(raw) - EXTERNAL_KEYS)
+    if extra:
+        fail(f"{department_id} の external に不明な項目があります: {', '.join(extra)}")
+    path = external_path_value(raw.get("path"), f"{department_id} の external.path")
+    workspace_type = external_workspace_type(
+        raw.get("workspace_type", "branch"), f"{department_id} の external.workspace_type"
+    )
+    result = {"path": path, "workspace_type": workspace_type}
+    if "project_id" in raw and raw["project_id"] is not None:
+        result["project_id"] = single_line(raw["project_id"], f"{department_id} の external.project_id", 120)
+    return result
 
 
 def json_bytes(value: object) -> bytes:
@@ -282,6 +316,9 @@ def load_config(check_profiles: bool = True) -> tuple[dict, bytes, dict, bytes, 
         members = department.get("members")
         if not isinstance(members, dict):
             fail(f"{department_id} の部員の台帳が不正です。")
+        external = validate_external(department.get("external"), department_id)
+        if external is not None and members:
+            fail(f"外部組織部門 {department_id} はAI本部側に部員を持てません。")
         for role_id, member in members.items():
             slug(role_id, "役割ID")
             if not isinstance(member, dict):
@@ -421,6 +458,29 @@ def bucho_profile(department_id: str, name: str, model: str) -> str:
     )
 
 
+def external_bucho_profile(
+    department_id: str,
+    name: str,
+    model: str,
+    external_path: str,
+    workspace_type: str,
+    project_id: str | None = None,
+) -> str:
+    agent = f"{department_id}-bucho"
+    project_id_line = f"\n- 登録済み project_id: `{project_id}`" if project_id else ""
+    return template(
+        Path("agents", "external-bucho.agent.md.tmpl"),
+        agent_yaml=yaml_string(agent),
+        description_yaml=yaml_string(f"{name}（外部組織）の部長。計画、外部リポジトリ子セッションへの委任、知財を管理する。"),
+        model_line="" if model == "auto" else "\nmodel: " + yaml_string(model),
+        department_id=department_id,
+        department_name=name,
+        external_path=external_path,
+        workspace_type=workspace_type,
+        project_id_line=project_id_line,
+    )
+
+
 def buin_profile(department_id: str, department_name: str, role_id: str, role_name: str, purpose: str, model: str) -> str:
     agent = f"{department_id}-buin-{role_id}"
     return template(
@@ -454,9 +514,18 @@ def organization_markdown(registry: dict, agent_models: dict) -> str:
     ]
     for index, (_, department) in enumerate(departments):
         node = f"department{index}"
-        lines.append(f'    headquarters --> {node}["{html.escape(department["name"], quote=True)}<br/>部長: {department["head"]}"]')
-        for member_index, (_, member) in enumerate(sorted(department["members"].items())):
-            lines.append(f'    {node} --> {node}member{member_index}["{html.escape(member["name"], quote=True)}<br/>{member["agent"]}"]')
+        external = department.get("external")
+        if external:
+            lines.append(
+                f'    headquarters --> {node}["{html.escape(department["name"], quote=True)}（外部組織）<br/>部長: {department["head"]}"]'
+            )
+            lines.append(
+                f'    {node} --> {node}external["外部対象 ({html.escape(external["workspace_type"], quote=True)})<br/>{html.escape(external["path"], quote=True)}"]'
+            )
+        else:
+            lines.append(f'    headquarters --> {node}["{html.escape(department["name"], quote=True)}<br/>部長: {department["head"]}"]')
+            for member_index, (_, member) in enumerate(sorted(department["members"].items())):
+                lines.append(f'    {node} --> {node}member{member_index}["{html.escape(member["name"], quote=True)}<br/>{member["agent"]}"]')
     lines += ["```", "", f'本部長のモデル: `{agent_models.get("honbucho", "auto")}`', "", "## 部署一覧", ""]
     if not departments:
         lines += ["登録済みの部署はありません。", ""]
@@ -478,6 +547,16 @@ def organization_markdown(registry: dict, agent_models: dict) -> str:
                 f'## {cell(department["name"])}の部員',
                 "",
             ]
+            external = department.get("external")
+            if external:
+                details = [
+                    f'外部組織部門です（対象パス: `{cell(external["path"])}`、workspace_type: `{external["workspace_type"]}`'
+                ]
+                if external.get("project_id"):
+                    details.append(f'、project_id: `{cell(external["project_id"])}`')
+                details.append("）。実作業とモデル設定は外部対象内のエージェント・スキルで自律運用します。")
+                lines.append("".join(details))
+                continue
             members = sorted(department["members"].items())
             if not members:
                 lines.append("部員はまだいません。部長が役割を考えて増員する。")
@@ -522,6 +601,15 @@ def create_department(args: argparse.Namespace) -> None:
     department_id = slug(args.id, "部ID")
     name = single_line(args.name, "部名", 120)
     mission = single_line(args.mission, "部のミッション")
+    external = None
+    if args.external_path is not None:
+        ext_path = external_path_value(args.external_path, "外部パス")
+        ext_workspace = external_workspace_type(args.workspace_type or "branch", "workspace_type")
+        external = {"path": ext_path, "workspace_type": ext_workspace}
+        if args.project_id is not None:
+            external["project_id"] = single_line(args.project_id, "project_id", 120)
+    elif args.workspace_type is not None or args.project_id is not None:
+        fail("--workspace-type と --project-id は --external-path と一緒に指定してください。")
     with locked():
         registry, registry_raw, models, models_raw, expected = load_config()
         require_honbu_mission()
@@ -534,10 +622,23 @@ def create_department(args: argparse.Namespace) -> None:
             fail(f"生成するエージェントIDが既存のIDと重複します: {head}")
         model = model_id(args.model, head) if args.model else models["defaults"]["bucho"]
         changes: dict[Path, tuple[bytes | None, bytes]] = {}
-        changes[agent_path(head)] = (None, bucho_profile(department_id, name, model).encode("utf-8"))
+        if external is not None:
+            profile_text = external_bucho_profile(
+                department_id,
+                name,
+                model,
+                external["path"],
+                external["workspace_type"],
+                external.get("project_id"),
+            )
+            dept_entry = {"name": name, "head": head, "members": {}, "external": external}
+        else:
+            profile_text = bucho_profile(department_id, name, model)
+            dept_entry = {"name": name, "head": head, "members": {}}
+        changes[agent_path(head)] = (None, profile_text.encode("utf-8"))
         models["agents"][head] = model
 
-        registry["departments"][department_id] = {"name": name, "head": head, "members": {}}
+        registry["departments"][department_id] = dept_entry
         changes[department_dir / "mission.md"] = (None, template(Path("department", "mission.md.tmpl"), department_name=name, mission=mission).encode("utf-8"))
         changes[department_dir / "plan.md"] = (None, template(Path("department", "plan.md.tmpl"), department_name=name).encode("utf-8"))
         changes[department_dir / "knowledge" / "index.md"] = (None, template(Path("department", "knowledge-index.md.tmpl"), department_name=name).encode("utf-8"))
@@ -545,12 +646,22 @@ def create_department(args: argparse.Namespace) -> None:
             changes[department_dir / relative / ".gitkeep"] = (None, b"")
         date = datetime.now().astimezone().isoformat(timespec="seconds")
         decision = f"# {name}の設置\n\n- 日時: {date}\n- 部ID: {department_id}\n- ミッション: {mission}\n- 部長: {head}\n- 部長のモデル: {model}\n"
+        if external is not None:
+            decision += f"- 種別: 外部組織\n- 外部パス: {external['path']}\n- workspace_type: {external['workspace_type']}\n"
+            if external.get("project_id"):
+                decision += f"- project_id: {external['project_id']}\n"
         changes[ROOT / "honbu" / "decisions" / f"department-{department_id}.md"] = (None, decision.encode("utf-8"))
         changes[MODEL_PATH] = (models_raw, json_bytes(models))
         changes[REGISTRY_PATH] = (registry_raw, json_bytes(registry))
         changes.update(organization_changes(registry, models["agents"]))
         apply_changes(changes)
-    print(f"{name}を作成しました。部長: {head}（モデル: {model}）。部員はまだいません。計画は未作成です。")
+    if external is not None:
+        print(
+            f"{name}（外部組織）を作成しました。部長: {head}（モデル: {model}）、"
+            f"対象: {external['path']}（{external['workspace_type']}）。計画は未作成です。"
+        )
+    else:
+        print(f"{name}を作成しました。部長: {head}（モデル: {model}）。部員はまだいません。計画は未作成です。")
 
 
 def approved_member_limit(department_id: str) -> int | None:
@@ -575,6 +686,8 @@ def add_role(args: argparse.Namespace) -> None:
         require_honbu_mission()
         require_department(department_id, registry, require_plan=True)
         department = registry["departments"][department_id]
+        if department.get("external") is not None:
+            fail(f"外部組織部門 {department_id} にはAI本部側の部員を追加できません。外部リポジトリ内のエージェント・スキルに委任してください。")
         agent = f"{department_id}-buin-{role_id}"
         if role_id in department["members"] or agent in expected:
             fail(f"既存の役割またはエージェントは上書きしません: {agent}")
@@ -659,6 +772,9 @@ def main() -> None:
     create_parser.add_argument("--name", required=True)
     create_parser.add_argument("--mission", required=True)
     create_parser.add_argument("--model", help="部長のモデルID（省略時は defaults.bucho）")
+    create_parser.add_argument("--external-path", help="外部組織部門として取り込む既存フォルダー・リポジトリの絶対パス")
+    create_parser.add_argument("--workspace-type", choices=sorted(EXTERNAL_WORKSPACE_TYPES), help="外部組織部門の既定 workspace_type（既定: branch）")
+    create_parser.add_argument("--project-id", help="外部組織部門の App 登録済み project_id（任意）")
     create_parser.set_defaults(action=create_department)
 
     role_parser = commands.add_parser("add-role", help="部員の役割を追加する")

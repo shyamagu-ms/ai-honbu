@@ -81,6 +81,11 @@ python scripts\org.py sync-models
 
 - 部を作ると最初は部長だけが作成され、部員は部長が部の立ち上げ時に役割を考えて増員します（3名以上が目安）。
 - 上限は1部10名（`honbu\policy.json` の `max_members_per_department`）で、上限を超える増員には本部長の承認（`honbu\decisions\member-limit-<部ID>.md`）が必要です。
+- 既存の外部フォルダー・リポジトリを部門として取り込む場合は、`--external-path` を指定して外部組織部門を作成します（既定は `workspace_type: branch`、`worktree` も選択可）。部長はAI本部側で計画・進捗・受入・知財を管理し、実作業は外部対象の子セッションに委任します。外部の Git 管理・`.github` 構成・モデル設定は外部自律とし、外部子セッションの `ask_user` は原則部長が判断します（裁量外は本部長へ相談）。
+
+```powershell
+python scripts\org.py create-department --id rust-apps --name "Rustアプリ開発部" --mission "既存リポジトリでWindowsアプリを開発する" --external-path "C:\Dev\rust-sample-dev" --workspace-type branch
+```
 
 ### 計画と作業記録
 

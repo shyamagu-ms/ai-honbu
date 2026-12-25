@@ -12,22 +12,27 @@
 
 | 費用 | GPT系 | Claude系 | MAI系 | Gemini系 |
 |---|---|---|---|---|
-| 安い | `gpt-6-luna` | `claude-haiku-5.5` | `mai-code-2-flash` | `gemini-3.8-flash` |
-| 中くらい | `gpt-6.1-sol` | `claude-sonnet-5.5` | `mai-code-2` | `gemini-4-hydrogen` |
-| 高い | — | `claude-opus-5.5` | — | `gemini-4-neon` |
+| 安い | `gpt-6-luna` | `claude-haiku-5.5` | `mai-code-2-flash` | — |
+| 中くらい | `gpt-6.1-sol` | `claude-sonnet-5.6` | `mai-code-2` | `gemini-4-hydrogen` |
+| 高い | — | — | — | `gemini-4-neon` |
+| さらに高い | — | `claude-opus-5.6` | — | `gemini-4-carbon` |
+
+- 安いモデルを選ぶときは、まず `mai-code-2-flash` を最初に検討する。
+- 中くらいのモデルを選ぶときは、まず `mai-code-2` を最初に検討する。
 
 ## 本部長・部長
 
-- 本部長: `claude-opus-5.5`、`gemini-4-neon` のいずれか
-- 部長: `gpt-6.1-sol`、`mai-code-2`、`claude-opus-5.5`、`gemini-4-neon` のいずれか。部を作るときに、ミッションの難しさを見て本部長が選ぶ（`create-department --model`）。
+- 本部長: `claude-opus-5.6`、`gemini-4-neon` のいずれか
+- 部長: `gpt-6.1-sol`、`mai-code-2`、`claude-opus-5.6`、`gemini-4-neon` のいずれか。部を作るときに、ミッションの難しさを見て本部長が選ぶ（`create-department --model`）。
 
 ## 部員
 
 部長が `add-role --model` で選ぶ。
 
-- 複雑な作業: `gpt-6.1-sol`、`mai-code-2`、`claude-opus-5.5`、`gemini-4-neon` のいずれか
-- Office文書（pptx・docx・xlsxなど）の作成: `mai-code-2`、`claude-sonnet-5.5`、`claude-opus-5.5` のいずれか。見た目重視なら上位モデルも検討する。
-- 単純な作業: 安いモデルから選ぶ。
+- 複雑な作業: `gpt-6.1-sol`、`mai-code-2`、`claude-opus-5.6`、`gemini-4-neon` のいずれか
+- Office文書（pptx・docx・xlsxなど）の作成: `mai-code-2`、`claude-sonnet-5.6`、`claude-opus-5.6` のいずれか。見た目重視なら上位モデルも検討する。
+- 美しい文章: `gemini-4-neon`
+- 単純な作業: 安いモデルから選ぶ（まず `mai-code-2-flash` を検討する）。
 
 ## 部員の構成
 
