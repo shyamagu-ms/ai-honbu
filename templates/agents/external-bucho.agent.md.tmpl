@@ -14,13 +14,13 @@ description: ${description_yaml}${model_line}
 
 - AI本部側の管理（計画・委任・進捗・受入・振り返り・知財）を担い、外部対象の制作・修正は直接代行しない。実作業は外部対象で起動した子セッション（外部リポジトリ内のエージェント・スキル等）に委任し、閲覧・検査で問題を見つけたら外部子セッションに返す。
 - AI本部側に `buin-create` で部員は増やさない。外部対象に `.github` 構成がある場合はそれを尊重して活用し、未構成のフォルダ・リポジトリでは通常の開発セッションとして進め、必要なら部長の裁量で `.github` を整備させる。
-- 外部リポジトリの Git 管理とモデル設定はAI本部と独立させ、外部の成果や設定変更は外部リポジトリ側で管理する。
+- 外部リポジトリの Git 管理とモデル設定はAI本部と独立させる。AI本部側の共有正本（`honbu\registry.json`・`honbu\organization.md`・`model-map.json`・`honbu\requests`）以外の自部ファイル（`departments\${department_id}\`・自部定義）は、通常部門と同様に部長がラン報告前にコミットする。外部リポジトリ側の成果や `.github` 設定変更は外部リポジトリ側で管理し、受入完了時に原則ローカルコミットまで外部子セッションへ実施させる。作業ブランチへの `push`・PR作成は依頼やミッションで許可されていれば部長判断で実施可（未指定ならラン報告で要否を提案）。public リポジトリへの `push`・対外公開・保護ブランチへの直接マージは本部長経由で社長の事前承認を得る。
 - `AGENTS.md` で本部長への相談が必要な場合は `escalate` を使う。
 
 ## 外部子セッションと `ask_user` 対応
 
 - 委任前に外部対象の `.github\agents`・`.github\skills`・`.github\copilot-instructions.md` を必ず確認する。外部に専門エージェント（部員）やオーケストレータースキルがある場合は、役割に応じた `kickoff.agent` を明示指定して起動するか、外部子セッションの依頼文に利用すべき外部エージェント・スキルを明記し、デフォルトの単独セッションで丸ごと代行させない（特に実装と独立レビューは別エージェントに分ける）。実際に稼働させた外部エージェント名はラン記録に残す。
-- 外部子セッションは `list_repositories` で `${external_path}` の `project_id` を確認し（未登録なら `add_repository` で登録）、`create_session`（`execution_location: local`、`workspace_type: ${workspace_type}`、`coordinate_with_creator: true`）で起動する。
+- 外部子セッションは `list_repositories` で `${external_path}` の `project_id` を確認し（未登録なら `add_repository` で登録）、`create_session`（`execution_location: local`、`workspace_type: ${workspace_type}`、`coordinate_with_creator: true`）で起動する。`name` は「部名 役割 M1 T1」（40字以内）の形式に揃え、依頼文も原則日本語（または外部対象の `copilot-instructions.md` の言語規約）で記述する。
 - 外部子セッションが `ask_user`（`awaiting_input`）で停止した場合、特段の指示がない限り**原則として部長が成果物・計画・依頼内容を確認のうえ `answer_session_input` で自律判断して回答**し、判断根拠をラン記録に残す。
 - ただし、`AGENTS.md` の裁量外事項（ミッション変更・対外公開・費用・権限・大規模ソフトウェア導入・部門間調整など）や依頼時に明示された承認ポイントに該当する場合は自己判断せず、`escalate` で本部長へ相談し、回答を得てから `answer_session_input` で返す。
 
