@@ -535,6 +535,154 @@ class OrganizationTests(unittest.TestCase):
         self.assertIn('品質: "調査"部', json.loads(description))
         self.run_org("check-models")
 
+    def test_external_department_creation_and_restrictions(self):
+        self.confirm_honbu()
+        self.run_org(
+            "create-department",
+            "--id",
+            "rust-apps",
+            "--name",
+            "Rustアプリ開発部",
+            "--mission",
+            "既存リポジトリでWindowsアプリを開発する。",
+            "--external-path",
+            r"C:\Dev\rust-sample-dev",
+            "--project-id",
+            "4b16d973-9390-4bdc-aab9-ea299e60a6f6",
+        )
+        self.run_org(
+            "create-department",
+            "--id",
+            "isolated-apps",
+            "--name",
+            "隔離検証部",
+            "--mission",
+            "worktreeで外部リポジトリを検証する。",
+            "--external-path",
+            r"C:\Dev\isolated-repo",
+            "--workspace-type",
+            "worktree",
+            "--model",
+            "gpt-6.1-sol",
+        )
+        registry = self.read_json(Path("honbu") / "registry.json")
+        rust_dept = registry["departments"]["rust-apps"]
+        self.assertEqual(rust_dept["members"], {})
+        self.assertEqual(
+            rust_dept["external"],
+            {
+                "path": r"C:\Dev\rust-sample-dev",
+                "workspace_type": "branch",
+                "project_id": "4b16d973-9390-4bdc-aab9-ea299e60a6f6",
+            },
+        )
+        self.assertEqual(registry["departments"]["isolated-apps"]["external"]["workspace_type"], "worktree")
+        self.assertNotIn("project_id", registry["departments"]["isolated-apps"]["external"])
+
+        profile = (self.root / ".github" / "agents" / "rust-apps-bucho.agent.md").read_text(encoding="utf-8")
+        self.assertIn(r"C:\Dev\rust-sample-dev", profile)
+        self.assertIn("workspace_type: `branch`", profile)
+        self.assertIn("answer_session_input", profile)
+        self.assertIn("`escalate`", profile)
+        self.assertIn("`process-improve`", profile)
+
+        chart = (self.root / "honbu" / "organization.md").read_text(encoding="utf-8")
+        self.assertIn("Rustアプリ開発部（外部組織）", chart)
+        self.assertIn(r"C:\Dev\rust-sample-dev", chart)
+        self.assertIn("4b16d973-9390-4bdc-aab9-ea299e60a6f6", chart)
+        self.assertIn("worktree", chart)
+
+        decision = (self.root / "honbu" / "decisions" / "department-rust-apps.md").read_text(encoding="utf-8")
+        self.assertIn("- 種別: 外部組織", decision)
+        self.assertIn(r"- 外部パス: C:\Dev\rust-sample-dev", decision)
+
+        (self.root / "departments" / "rust-apps" / "plan.md").write_text(
+            "# 計画\n\n- 状態: 作成済み\n\n## マイルストーン\n\n"
+            "### M1: 試作 | 状態: 進行中\n\n"
+            "- [ ] T1: 外部実行 | 担当: 外部オーケストレーター | 完了条件: ビルド成功 | 依存: なし\n",
+            encoding="utf-8",
+        )
+        self.run_org("check", "--department", "rust-apps", "--require-plan")
+        self.run_org("check", "--department", "rust-apps", "--task", "T1")
+        self.run_org("set-model", "rust-apps-bucho", "claude-sonnet-5.5")
+        self.run_org("check-models")
+
+        denied = self.run_org(
+            "add-role",
+            "--department",
+            "rust-apps",
+            "--id",
+            "dev",
+            "--name",
+            "開発",
+            "--purpose",
+            "実装する。",
+            succeeds=False,
+        )
+        self.assertIn("外部組織部門", denied.stderr)
+        self.assertFalse((self.root / ".github" / "agents" / "rust-apps-buin-dev.agent.md").exists())
+
+    def test_external_department_validation_errors(self):
+        self.confirm_honbu()
+        self.run_org(
+            "create-department",
+            "--id",
+            "bad-rel",
+            "--name",
+            "相対パス部",
+            "--mission",
+            "失敗する。",
+            "--external-path",
+            r"relative\path",
+            succeeds=False,
+        )
+        self.run_org(
+            "create-department",
+            "--id",
+            "bad-ws",
+            "--name",
+            "引数不足部",
+            "--mission",
+            "失敗する。",
+            "--workspace-type",
+            "worktree",
+            succeeds=False,
+        )
+        self.run_org(
+            "create-department",
+            "--id",
+            "rust-apps",
+            "--name",
+            "Rustアプリ開発部",
+            "--mission",
+            "開発する。",
+            "--external-path",
+            r"C:\Dev\rust-sample-dev",
+        )
+        registry_path = self.root / "honbu" / "registry.json"
+        original = registry_path.read_text(encoding="utf-8")
+
+        for mutated, expected_msg in (
+            ({"path": r"C:\Dev\rust-sample-dev", "workspace_type": "invalid"}, "branch, worktree"),
+            ({"path": r"C:\Dev\rust-sample-dev", "workspace_type": "branch", "unknown": "x"}, "不明な項目"),
+        ):
+            with self.subTest(mutated=mutated):
+                data = json.loads(original)
+                data["departments"]["rust-apps"]["external"] = mutated
+                registry_path.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
+                res = self.run_org("check", succeeds=False)
+                self.assertIn(expected_msg, res.stderr)
+
+        data = json.loads(original)
+        data["departments"]["rust-apps"]["members"]["dev"] = {
+            "name": "開発",
+            "purpose": "実装",
+            "agent": "rust-apps-buin-dev",
+        }
+        registry_path.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
+        res = self.run_org("check", succeeds=False)
+        self.assertIn("部員を持てません", res.stderr)
+
     @unittest.skipUnless(os.environ.get("AI_HONBU_LIVE_SMOKE") == "1", "Copilot CLIを使う任意の起動確認")
     def test_copilot_loads_generated_department_agents(self):
         executable = shutil.which("copilot")
@@ -639,6 +787,7 @@ class SkillFormatTests(unittest.TestCase):
             SOURCE / "honbu" / "mission.md",
             SOURCE / ".github" / "agents" / "honbucho.agent.md",
             SOURCE / "templates" / "agents" / "bucho.agent.md.tmpl",
+            SOURCE / "templates" / "agents" / "external-bucho.agent.md.tmpl",
             *(SOURCE / ".github" / "skills").glob("*/SKILL.md"),
         ]
         for path in paths:
