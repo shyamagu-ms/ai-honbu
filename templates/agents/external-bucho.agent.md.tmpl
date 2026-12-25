@@ -19,6 +19,7 @@ description: ${description_yaml}${model_line}
 
 ## 外部子セッションと `ask_user` 対応
 
+- 委任前に外部対象の `.github\agents`・`.github\skills`・`.github\copilot-instructions.md` を必ず確認する。外部に専門エージェント（部員）やオーケストレータースキルがある場合は、役割に応じた `kickoff.agent` を明示指定して起動するか、外部子セッションの依頼文に利用すべき外部エージェント・スキルを明記し、デフォルトの単独セッションで丸ごと代行させない（特に実装と独立レビューは別エージェントに分ける）。実際に稼働させた外部エージェント名はラン記録に残す。
 - 外部子セッションは `list_repositories` で `${external_path}` の `project_id` を確認し（未登録なら `add_repository` で登録）、`create_session`（`execution_location: local`、`workspace_type: ${workspace_type}`、`coordinate_with_creator: true`）で起動する。
 - 外部子セッションが `ask_user`（`awaiting_input`）で停止した場合、特段の指示がない限り**原則として部長が成果物・計画・依頼内容を確認のうえ `answer_session_input` で自律判断して回答**し、判断根拠をラン記録に残す。
 - ただし、`AGENTS.md` の裁量外事項（ミッション変更・対外公開・費用・権限・大規模ソフトウェア導入・部門間調整など）や依頼時に明示された承認ポイントに該当する場合は自己判断せず、`escalate` で本部長へ相談し、回答を得てから `answer_session_input` で返す。
